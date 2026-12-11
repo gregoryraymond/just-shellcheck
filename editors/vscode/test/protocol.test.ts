@@ -2,7 +2,18 @@ import { strict as assert } from "assert";
 import { execFileSync } from "child_process";
 import * as path from "path";
 import { test } from "node:test";
-import { JsDiagnostic, buildArgs, disableLineText, isJustfileName, parseOutput, toUtf16 } from "../src/protocol";
+import {
+  JsDiagnostic,
+  Replacement,
+  buildArgs,
+  disableLineText,
+  fixTitle,
+  isJustfileName,
+  isSafeFix,
+  parseOutput,
+  selectFixes,
+  toUtf16,
+} from "../src/protocol";
 
 test("recognises justfile names", () => {
   for (const name of ["justfile", "/a/Justfile", "C:\\x\\.justfile", "tools.just", "JUSTFILE"]) {
@@ -53,7 +64,7 @@ test("parses real CLI output", { skip: !require("fs").existsSync(exe) }, () => {
   let out = "";
   try {
     out = execFileSync(exe, buildArgs(file, {
-      shellcheckPath: "", severity: "style", exclude: [], enableOptionalChecks: [], lints: {}, extraArgs: [],
+      shellcheckPath: "", severity: "style", exclude: [], enableOptionalChecks: [], lints: { pedantic: "warn" }, extraArgs: [],
     }), { input: src }).toString();
   } catch (e) {
     out = (e as { stdout: Buffer }).stdout.toString(); // exit 1: findings
@@ -64,5 +75,40 @@ test("parses real CLI output", { skip: !require("fs").existsSync(exe) }, () => {
   assert.equal(js001.name, "line-state-lost");
   assert.equal(js001.line, 8);
   assert.ok(js001.fix && js001.fix.length === 1);
+  assert.equal(js001.applicability, "machine-applicable");
+  const js003 = diags.find((d) => d.code === "JS003")!;
+  assert.equal(js003.applicability, "maybe-incorrect");
+  assert.ok(!selectFixes(diags).includes(js003.fix!), "fix all skips maybe-incorrect fixes");
+  assert.ok(selectFixes(diags).includes(js001.fix!));
   assert.ok(diags.every((d) => d.file === file));
+});
+
+function diag(code: string, fix: Replacement[], extra: Partial<JsDiagnostic> = {}): JsDiagnostic {
+  return { file: "justfile", line: 1, column: 1, endLine: 1, endColumn: 2, level: "warning", code, message: "", url: "", fix, ...extra };
+}
+
+const at = (line: number, column: number, endColumn: number, replacement = "x"): Replacement => ({
+  line, column, endLine: line, endColumn, replacement,
+});
+
+test("fix all takes safe, non-overlapping fixes, own lints first", () => {
+  const sc = diag("SC2086", [at(2, 5, 9)]);
+  const own = diag("JS003", [at(2, 7, 12)], { name: "x" });
+  const unsafe = diag("JS012", [at(3, 1, 4)], { name: "y", applicability: "maybe-incorrect" });
+  const touching = diag("SC2046", [at(2, 12, 14)]);
+  const apart = diag("SC2006", [at(4, 1, 2)], { applicability: "machine-applicable" });
+  const taken = selectFixes([sc, own, unsafe, touching, apart]);
+  assert.deepEqual(taken, [own.fix, apart.fix]);
+});
+
+test("fix titles flag fixes that may change behaviour", () => {
+  assert.equal(fixTitle(diag("JS001", [at(1, 1, 2)], { help: "join the lines" })), "Fix: join the lines");
+  assert.equal(
+    fixTitle(diag("JS012", [at(1, 1, 2)], { help: "use `{{file_name(f)}}`", applicability: "maybe-incorrect" })),
+    "Fix (review: may change behaviour): use `{{file_name(f)}}`",
+  );
+  assert.equal(fixTitle(diag("SC2086", [at(1, 1, 2)])), "Fix: apply the fix for SC2086");
+  assert.ok(isSafeFix(diag("SC2086", [at(1, 1, 2)])));
+  assert.ok(!isSafeFix(diag("SC2086", [])));
+  assert.ok(!isSafeFix(diag("JS012", [at(1, 1, 2)], { applicability: "maybe-incorrect" })));
 });

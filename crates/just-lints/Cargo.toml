@@ -1,0 +1,16 @@
+[package]
+name = "just-lints"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Justfile analysis: a position-preserving parser, recipe-to-script extraction, and clippy-style lint rule sets for just recipes"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/gregoryraymond/just-shellcheck"
+keywords = ["just", "justfile", "lint", "shell"]
+categories = ["development-tools", "parser-implementations"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"

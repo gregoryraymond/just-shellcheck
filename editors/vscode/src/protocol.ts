@@ -37,8 +37,43 @@ export interface JsDiagnostic {
   help?: string;
   recipe?: string;
   fix?: Replacement[];
+  /** Whether `fix` keeps the behaviour. `--fix` applies only machine-applicable fixes. */
+  applicability?: Applicability;
   suppress?: Suppress;
   url: string;
+}
+
+export type Applicability = "machine-applicable" | "maybe-incorrect";
+
+/** A fix that can be applied without review (as `--fix` does). */
+export function isSafeFix(d: JsDiagnostic): boolean {
+  return !!d.fix?.length && d.applicability !== "maybe-incorrect";
+}
+
+/** Quick-fix title; fixes that can change behaviour say so. */
+export function fixTitle(d: JsDiagnostic): string {
+  const what = d.help ? d.help : `apply the fix for ${d.code}`;
+  return d.applicability === "maybe-incorrect" ? `Fix (review: may change behaviour): ${what}` : `Fix: ${what}`;
+}
+
+function overlaps(a: Replacement[], b: Replacement[]): boolean {
+  const key = (r: Replacement, end: boolean) => (end ? r.endLine * 1e6 + r.endColumn : r.line * 1e6 + r.column);
+  return a.some((x) => b.some((y) => key(x, false) <= key(y, true) && key(y, false) <= key(x, true)));
+}
+
+/**
+ * The fixes "fix all" applies, like `--fix`: safe ones only, just-shellcheck's
+ * own first, skipping any that overlap (or touch) one already taken.
+ */
+export function selectFixes(diags: JsDiagnostic[]): Replacement[][] {
+  const candidates = diags.filter(isSafeFix).sort((a, b) => Number(!a.name) - Number(!b.name));
+  const taken: Replacement[][] = [];
+  for (const d of candidates) {
+    if (!taken.some((t) => overlaps(t, d.fix!))) {
+      taken.push(d.fix!);
+    }
+  }
+  return taken;
 }
 
 export interface Settings {

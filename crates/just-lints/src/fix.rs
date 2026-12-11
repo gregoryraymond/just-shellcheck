@@ -1,9 +1,12 @@
 //! Applying suggested fixes (`--fix`).
 
-use crate::diagnostic::{Diagnostic, Replacement};
+use crate::diagnostic::{Applicability, Diagnostic, Replacement};
 
 /// Byte offset of a 1-based (line, char column) position.
 fn offset(line_starts: &[usize], src: &str, line: usize, col: usize) -> Option<usize> {
+    if line == line_starts.len() + 1 && col == 1 {
+        return Some(src.len());
+    }
     let start = *line_starts.get(line.checked_sub(1)?)?;
     let rest = &src[start..];
     let line_len = rest.find('\n').unwrap_or(rest.len());
@@ -20,11 +23,15 @@ fn offset(line_starts: &[usize], src: &str, line: usize, col: usize) -> Option<u
 }
 
 /// Apply the fixes of `diags` (all for the same file) to `src`. Fixes that
-/// overlap an earlier one are skipped. Returns the new text and the number of
-/// fixes applied.
-pub fn apply(src: &str, diags: &[&Diagnostic]) -> (String, usize) {
+/// overlap an earlier one are skipped, and `maybe-incorrect` ones unless
+/// `unsafe_fixes`. Returns the new text and the number of fixes applied.
+pub fn apply(src: &str, diags: &[&Diagnostic], unsafe_fixes: bool) -> (String, usize) {
     // just-shellcheck's own suggestions first: they know about just.
-    let mut diags = diags.to_vec();
+    let mut diags: Vec<&Diagnostic> = diags
+        .iter()
+        .copied()
+        .filter(|d| unsafe_fixes || d.applicability == Applicability::MachineApplicable)
+        .collect();
     diags.sort_by_key(|d| d.name.is_none());
     let mut line_starts = vec![0];
     line_starts.extend(src.match_indices('\n').map(|(i, _)| i + 1));
@@ -71,6 +78,7 @@ pub fn apply(src: &str, diags: &[&Diagnostic]) -> (String, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagnostic::Applicability;
     use crate::diagnostic::Level;
 
     fn diag(fix: Vec<Replacement>) -> Diagnostic {
@@ -87,6 +95,7 @@ mod tests {
             help: None,
             recipe: None,
             fix,
+            applicability: Applicability::MachineApplicable,
             suppress: None,
             url: String::new(),
         }
@@ -106,7 +115,7 @@ mod tests {
     fn quotes_a_variable() {
         let src = "a:\n    echo $x ä\n";
         let d = diag(vec![rep(2, 10, 2, 10, "\""), rep(2, 12, 2, 12, "\"")]);
-        let (out, n) = apply(src, &[&d]);
+        let (out, n) = apply(src, &[&d], false);
         assert_eq!(n, 1);
         assert_eq!(out, "a:\n    echo \"$x\" ä\n");
     }
@@ -116,7 +125,7 @@ mod tests {
         let src = "a:\n    cd x\n    make\n";
         let d1 = diag(vec![rep(2, 9, 3, 5, " && ")]);
         let d2 = diag(vec![rep(2, 9, 3, 5, ";")]);
-        let (out, n) = apply(src, &[&d1, &d2]);
+        let (out, n) = apply(src, &[&d1, &d2], false);
         assert_eq!(n, 1);
         assert_eq!(out, "a:\n    cd x && make\n");
     }

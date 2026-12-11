@@ -19,8 +19,11 @@ If it is not on your `PATH`, set `justShellcheck.executablePath`.
 
 * Lints `justfile`, `Justfile`, `.justfile` and `*.just` files as you type (or on save).
 * Quick fixes: apply the suggested fix, or disable a check for a line, a recipe or the file.
+  Fixes that can change behaviour for some inputs are titled
+  "Fix (review: may change behaviour)" and are never the preferred fix.
 * **Fix all**: the `just-shellcheck: Apply All Suggested Fixes` command, or on save with
-  `"editor.codeActionsOnSave": { "source.fixAll.justShellcheck": "explicit" }`.
+  `"editor.codeActionsOnSave": { "source.fixAll.justShellcheck": "explicit" }`. Like
+  `just-shellcheck --fix`, it applies only the fixes that keep the behaviour.
 * `just-shellcheck: Lint All Justfiles in Workspace`.
 * Codes link to the ShellCheck wiki or the just-shellcheck lint reference.
 

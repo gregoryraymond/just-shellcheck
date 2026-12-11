@@ -1,6 +1,6 @@
 //! Output formats.
 
-use crate::diagnostic::{Diagnostic, Level};
+use crate::diagnostic::{Applicability, Diagnostic, Level};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -142,11 +142,14 @@ fn human(diags: &[Diagnostic], sources: &BTreeMap<PathBuf, String>, st: &Style) 
                 let _ = writeln!(out, "{pad} {} {}: {help}", blue("="), st.paint("1", "help"));
             } else if !d.fix.is_empty() {
                 let _ = writeln!(out, "{pad} {}", blue("|"));
+                let _ = writeln!(out, "{pad} {} {}: a fix is available", blue("="), st.paint("1", "help"));
+            }
+            if !d.fix.is_empty() && d.applicability == Applicability::MaybeIncorrect {
                 let _ = writeln!(
                     out,
-                    "{pad} {} {}: a fix is available (run with --fix)",
+                    "{pad} {} {}: this fix can change behaviour; apply it with `--fix --unsafe-fixes`",
                     blue("="),
-                    st.paint("1", "help")
+                    st.paint("1", "note")
                 );
             }
         }
@@ -170,10 +173,24 @@ fn human(diags: &[Diagnostic], sources: &BTreeMap<PathBuf, String>, st: &Style) 
                 ));
             }
         }
-        let fixable = diags.iter().filter(|d| !d.fix.is_empty()).count();
+        let with_fix = diags.iter().filter(|d| !d.fix.is_empty());
+        let fixable = with_fix
+            .clone()
+            .filter(|d| d.applicability == Applicability::MachineApplicable)
+            .count();
+        let unsafe_fixable = with_fix.count() - fixable;
         let _ = write!(out, "{}: {}", st.paint("1", "summary"), parts.join(", "));
-        if fixable > 0 {
-            let _ = write!(out, " ({fixable} fixable with `--fix`)");
+        match (fixable, unsafe_fixable) {
+            (0, 0) => {}
+            (f, 0) => {
+                let _ = write!(out, " ({f} fixable with `--fix`)");
+            }
+            (0, u) => {
+                let _ = write!(out, " ({u} fixable with `--fix --unsafe-fixes`)");
+            }
+            (f, u) => {
+                let _ = write!(out, " ({f} fixable with `--fix`, {u} more with `--unsafe-fixes`)");
+            }
         }
         out.push('\n');
     }

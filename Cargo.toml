@@ -16,6 +16,7 @@ exclude = ["editors/", ".devcontainer/", "tests/fixtures/*.out"]
 embedded = ["dep:shellcheck-shim"]
 
 [dependencies]
+just-lints = { path = "crates/just-lints", version = "0.1.0" }
 shellcheck-shim = { path = "crates/shellcheck-shim", version = "0.1.0", optional = true }
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive", "env", "wrap_help"] }
@@ -25,4 +26,4 @@ tempfile = "3.27.0"
 
 
 [workspace]
-members = [".", "crates/shellcheck-shim"]
+members = [".", "crates/just-lints", "crates/shellcheck-shim"]

@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     Style,
@@ -27,6 +27,19 @@ impl Level {
             Level::Style => "style",
         }
     }
+}
+
+/// How safe a fix is, as in clippy and rustfix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Applicability {
+    /// Keeps the recipe's behaviour; `--fix` applies it.
+    #[default]
+    MachineApplicable,
+    /// Probably what you want, but can change behaviour in edge cases (for
+    /// example an empty argument, or when a value is computed). Applied only
+    /// with `--fix --unsafe-fixes`.
+    MaybeIncorrect,
 }
 
 /// One text replacement; positions are 1-based, end column exclusive.
@@ -80,6 +93,8 @@ pub struct Diagnostic {
     pub recipe: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fix: Vec<Replacement>,
+    /// Whether `fix` keeps the behaviour (meaningless when `fix` is empty).
+    pub applicability: Applicability,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suppress: Option<Suppress>,
     pub url: String,

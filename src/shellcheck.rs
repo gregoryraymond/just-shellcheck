@@ -1,6 +1,6 @@
 //! Running shellcheck and mapping its findings back into the justfile.
 
-use crate::diagnostic::{Diagnostic, Level, Replacement, Suppress, url_for};
+use crate::diagnostic::{Applicability, Diagnostic, Level, Replacement, Suppress, url_for};
 use crate::script::{Unit, UnitKind};
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -243,6 +243,7 @@ impl Shellcheck {
                                 .collect()
                         })
                         .unwrap_or_default(),
+                    applicability: Applicability::MachineApplicable,
                     suppress: Some(Suppress {
                         line: c.line,
                         recipe_line: None,
@@ -359,6 +360,7 @@ fn map_comment(path: &Path, unit: &Unit, c: &Comment) -> Option<Diagnostic> {
         message: c.message.clone(),
         recipe: unit.recipe.clone(),
         fix,
+        applicability: Applicability::MachineApplicable,
         suppress: match unit.kind {
             UnitKind::Backtick => None,
             _ => Some(Suppress {

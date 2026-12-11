@@ -8,13 +8,10 @@
 //!    findings back to the justfile.
 //! 4. [`lints`] adds just-specific, clippy-style checks.
 
-pub mod diagnostic;
-pub mod fix;
-pub mod justfile;
-pub mod lints;
 pub mod output;
-pub mod script;
 pub mod shellcheck;
+
+pub use just_lints::{self as lints, diagnostic, fix, justfile, script};
 
 use anyhow::{Context, Result, bail};
 use diagnostic::{Diagnostic, Level};

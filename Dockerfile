@@ -70,8 +70,11 @@ WORKDIR /work
 FROM dev AS build
 COPY . /src
 WORKDIR /src
+# just is installed above, so the rule tests that compare a fix's behaviour
+# with the original under the real `just` must run, not skip.
+ENV JUST_LINTS_REQUIRE_JUST=1
 RUN cargo fmt --all --check \
-    && cargo clippy --all-targets --features embedded -- -D warnings \
+    && cargo clippy --workspace --all-targets --features embedded -- -D warnings \
     && cargo test --workspace \
     && cargo test --workspace --features embedded \
     && cargo build --release --features embedded \

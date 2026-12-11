@@ -70,7 +70,8 @@ can be [linked in](#embedded-shellcheck).
 ```sh
 just-shellcheck                      # the justfile just would use here
 just-shellcheck path/to/justfile dir/
-just-shellcheck --fix                # apply suggested fixes
+just-shellcheck --fix                # apply fixes that keep the behaviour
+just-shellcheck --fix --unsafe-fixes # also apply fixes to review (see below)
 just-shellcheck -S warning -e SC2086,noisy-echo
 just-shellcheck --format github      # GitHub Actions annotations (also: human, gcc, json)
 cat justfile | just-shellcheck --stdin-filename justfile -
@@ -100,17 +101,35 @@ build:
 
 ### just-shellcheck's own lints
 
-Clippy-style checks for just-specific mistakes, each with a `help:` and,
-where possible, a machine-applicable fix:
+Clippy-style checks for just-specific mistakes, and for shell code that
+re-implements something just has built in (parameter defaults, dependencies,
+`[working-directory]`, `[confirm]`, `env()`, path and value functions). Each
+has a `help:` and, where possible, a fix:
 
-| Code  | Name                         | Group       | Default |
-|-------|------------------------------|-------------|---------|
-| JS001 | `line-state-lost`            | correctness | deny    |
-| JS002 | `positional-without-setting` | correctness | deny    |
-| JS003 | `unquoted-interpolation`     | pedantic    | allow   |
-| JS004 | `noisy-echo`                 | style       | warn    |
-| JS005 | `missing-strict-mode`        | pedantic    | allow   |
-| JS006 | `parameter-not-exported`     | correctness | deny    |
+| Code  | Name                         | Group       | Default | Fix              |
+|-------|------------------------------|-------------|---------|------------------|
+| JS001 | `line-state-lost`            | correctness | deny    | yes              |
+| JS002 | `positional-without-setting` | correctness | deny    | yes              |
+| JS003 | `unquoted-interpolation`     | pedantic    | allow   | review           |
+| JS004 | `noisy-echo`                 | style       | warn    | yes              |
+| JS005 | `missing-strict-mode`        | pedantic    | allow   | review           |
+| JS006 | `parameter-not-exported`     | correctness | deny    | yes              |
+| JS007 | `manual-parameter-default`   | complexity  | warn    | review           |
+| JS008 | `manual-required-check`      | complexity  | warn    | review           |
+| JS009 | `manual-recipe-call`         | complexity  | warn    | review           |
+| JS010 | `manual-working-directory`   | complexity  | warn    | yes (`./dir`), review (`dir`) |
+| JS011 | `manual-os-detection`        | complexity  | warn    | help only        |
+| JS012 | `manual-path-function`       | complexity  | warn    | review           |
+| JS013 | `manual-builtin-value`       | complexity  | warn    | review           |
+| JS014 | `manual-confirm`             | complexity  | warn    | help only        |
+| JS015 | `manual-env-default`         | pedantic    | allow   | review           |
+
+"yes" fixes are machine-applicable: `--fix` applies them. "review" fixes are
+maybe-incorrect: they change what the recipe does for some inputs (each
+lint's `--explain` lists which), so they are applied only with
+`--fix --unsafe-fixes`, and the human output says so. In JSON every
+diagnostic has `"applicability": "machine-applicable"` or
+`"maybe-incorrect"`.
 
 Full descriptions: [docs/checks.md](docs/checks.md), or
 `just-shellcheck --explain JS001`. Set levels with `-A/--allow`, `-W/--warn`
@@ -123,9 +142,21 @@ pedantic; later flags win), or in the justfile:
 
 Scoping is the same as for shellcheck directives above.
 
-Adding a lint means writing one function in
-[`src/lints/rules.rs`](src/lints/rules.rs) and one entry in `LINTS`; it then
-appears in `--list-lints`, `--explain`, the docs and the editor.
+The rules live in the [`just-lints`](crates/just-lints) crate, which has no
+I/O and can be used on its own (`just_lints::check_source`). Adding a lint
+means writing one function in `crates/just-lints/src/rules/<group>.rs` and
+one entry in `LINTS`; it then appears in `--list-lints`, `--explain`, the
+docs and the editor.
+
+Every lint has a test module in
+[`crates/just-lints/tests/rules/`](crates/just-lints/tests/rules): detection
+cases both ways, the exact text of each fix, and behaviour tests that run the
+original and the fixed justfile with the real `just` across arguments
+(given, omitted, empty, with spaces or globs), environment variables (set,
+unset, empty) and directories, comparing stdout and exit status. For a
+maybe-incorrect fix the tests also pin down the inputs where the two differ.
+Without `just` on `PATH` those tests are skipped; `JUST_LINTS_REQUIRE_JUST=1`
+(set in CI) makes that an error.
 
 ## VS Code
 
@@ -182,11 +213,14 @@ Code map:
 
 | Path                          | What                                                         |
 |-------------------------------|--------------------------------------------------------------|
-| `src/justfile.rs`             | Position-preserving justfile parser                          |
-| `src/script.rs`               | Shell code to standalone scripts with column maps            |
+| `crates/just-lints/src/justfile.rs` | Position-preserving justfile parser                    |
+| `crates/just-lints/src/script.rs`   | Shell code to standalone scripts with column maps      |
+| `crates/just-lints/src/engine.rs`   | The lint framework: groups, levels, scopes, docs       |
+| `crates/just-lints/src/rules/`      | The lints, one file per group                          |
+| `crates/just-lints/src/fix.rs`      | Applying fixes                                         |
+| `crates/just-lints/tests/rules/`    | Per-lint tests, including behaviour under real `just`  |
 | `src/shellcheck.rs`           | Running shellcheck (process or embedded) and mapping results |
-| `src/lints/`                  | The lint framework (`mod.rs`) and the lints (`rules.rs`)     |
-| `src/fix.rs`, `src/output.rs` | `--fix`, output formats                                      |
+| `src/main.rs`, `src/output.rs` | The CLI, output formats                                     |
 | `crates/shellcheck-shim/`     | FFI to the ShellCheck Haskell library (all `unsafe` is here) |
 | `editors/vscode/`             | The VS Code extension                                        |
 

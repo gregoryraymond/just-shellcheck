@@ -25,6 +25,15 @@ applies to the next line.
 | [JS004](#js004) | `noisy-echo` | style | warn | `echo` line that just also echoes, printing the text twice |
 | [JS005](#js005) | `missing-strict-mode` | pedantic | allow | Shebang or `[script]` recipe that does not stop on errors |
 | [JS006](#js006) | `parameter-not-exported` | correctness | deny | `$name` used for a recipe parameter that is not exported |
+| [JS007](#js007) | `manual-parameter-default` | complexity | warn | `${1:-value}` in the shell instead of a parameter default |
+| [JS008](#js008) | `manual-required-check` | complexity | warn | Shell check that an argument was given, which just can enforce |
+| [JS009](#js009) | `manual-recipe-call` | complexity | warn | `just other` at the start or end of a recipe instead of a dependency |
+| [JS010](#js010) | `manual-working-directory` | complexity | warn | Every line starts with the same `cd dir &&` |
+| [JS011](#js011) | `manual-os-detection` | complexity | warn | `uname` or `$OSTYPE` to detect the platform |
+| [JS012](#js012) | `manual-path-function` | complexity | warn | `$(basename ...)`, `$(dirname ...)`, `$(realpath ...)` or `$(pwd)` on a known value |
+| [JS013](#js013) | `manual-builtin-value` | complexity | warn | `$(nproc)`, `$(uuidgen)` or `$(date +FMT)` instead of a just function |
+| [JS014](#js014) | `manual-confirm` | complexity | warn | `read -p "Are you sure?"` instead of `[confirm]` |
+| [JS015](#js015) | `manual-env-default` | pedantic | allow | `${VAR:-default}` for an environment variable instead of `env()` |
 
 ## JS001
 
@@ -116,6 +125,9 @@ clean dir:
     rm -rf {{quote(dir)}}
 ```
 
+**Fix:** maybe-incorrect. A value that was meant to be several words
+(`cargo build {{flags}}` with `flags := '--release --locked'`) becomes one.
+
 ## JS004
 
 `noisy-echo` · style · warn by default
@@ -174,6 +186,9 @@ release:
     cp target/release/app dist/
 ```
 
+**Fix:** maybe-incorrect, on purpose: the script now stops at the first
+failure, and `-u` also makes an unset variable an error.
+
 ## JS006
 
 `parameter-not-exported` · correctness · deny by default
@@ -202,3 +217,316 @@ clean $dir:
 ```
 
 or `rm -rf {{quote(dir)}}`.
+
+## JS007
+
+`manual-parameter-default` · complexity · warn by default
+
+`${1:-value}` in the shell instead of a parameter default
+
+**What it does:** flags `${N:-word}` and `${N-word}` for a recipe parameter
+(`$1` with positional arguments, or `$name` for an exported parameter) that
+has no default, or an empty one.
+
+**Why is this bad?** just has parameter defaults. They show up in
+`just --list` and `just --usage`, and the shell code gets simpler.
+
+**Example:**
+
+```just
+[positional-arguments]
+build target:
+    cargo build --profile "${1:-dev}"
+```
+
+Use instead:
+
+```just
+[positional-arguments]
+build target='dev':
+    cargo build --profile "${1}"
+```
+
+**Fix:** maybe-incorrect. On a parameter without a default, just stopped
+with a usage error when the argument was omitted; with the default it runs.
+For `${1:-word}`, an argument that is given but empty (`just build ''`) made
+the shell use `word`, and the parameter default does not apply to it.
+
+## JS008
+
+`manual-required-check` · complexity · warn by default
+
+Shell check that an argument was given, which just can enforce
+
+**What it does:** flags `[ -z "$1" ]`, `[ -z "{{name}}" ]` and `[ $# -eq 0 ]`
+style checks on recipe parameters.
+
+**Why is this bad?** a parameter without a default is required: just stops
+with `recipe `build` got 0 positional arguments but takes 1` and the usage
+line before running anything. `+args` requires at least one argument.
+
+**Example:**
+
+```just
+deploy env="":
+    if [ -z "{{env}}" ]; then echo "usage: just deploy ENV"; exit 1; fi
+    ./deploy.sh {{env}}
+```
+
+Use instead:
+
+```just
+deploy env:
+    ./deploy.sh {{env}}
+```
+
+**Fix:** when the check is on a parameter with an empty default, removes the
+default; on `*args`, changes it to `+args`. Maybe-incorrect: an explicitly
+empty argument (`just deploy ''`) is still accepted by just. The shell check
+itself is left for you to delete.
+
+## JS009
+
+`manual-recipe-call` · complexity · warn by default
+
+`just other` at the start or end of a recipe instead of a dependency
+
+**What it does:** flags lines like `just build` (or
+`{{just_executable()}} build`) at the start or end of a linewise recipe that
+call another recipe of the same justfile.
+
+**Why is this bad?** dependencies do this without starting another `just`:
+`release: build` runs `build` first, and `release: && notify` runs `notify`
+after. They show up in `just --list`, and just runs each one once.
+
+**Example:**
+
+```just
+release:
+    just build
+    ./upload.sh
+    just notify "released"
+```
+
+Use instead:
+
+```just
+release: build && (notify "released")
+    ./upload.sh
+```
+
+**Fix:** maybe-incorrect. A dependency runs at most once per `just`
+invocation, while `just build` runs every time and also re-reads the
+justfile and environment.
+
+## JS010
+
+`manual-working-directory` · complexity · warn by default
+
+Every line starts with the same `cd dir &&`
+
+**What it does:** flags linewise recipes whose every line starts with the same
+`cd dir && ...`.
+
+**Why is this bad?** the `[working-directory]` attribute runs the whole recipe
+in `dir`.
+
+**Example:**
+
+```just
+web:
+    cd frontend && npm ci
+    cd frontend && npm run build
+```
+
+Use instead:
+
+```just
+[working-directory('frontend')]
+web:
+    npm ci
+    npm run build
+```
+
+Lines with `||`, `;` or `&` after the `cd` are left alone: in
+`cd dir && a || b`, `b` runs when `cd` fails.
+
+**Fix:** machine-applicable when the directory starts with `./`, `../` or
+`/`. For a bare name (`cd frontend`) it is maybe-incorrect: `cd` looks the
+name up in `$CDPATH` when that is set, and `[working-directory]` does not.
+
+## JS011
+
+`manual-os-detection` · complexity · warn by default
+
+`uname` or `$OSTYPE` to detect the platform
+
+**What it does:** flags `uname`, `uname -s`, `uname -m` and `$OSTYPE`.
+
+**Why is this bad?** just knows the platform: `os()` (`linux`, `macos`,
+`windows`, ...), `os_family()` (`unix`, `windows`) and `arch()` (`x86_64`,
+`aarch64`, ...) work in any expression, and attributes like `[linux]` and
+`[macos]` choose between recipes with the same name.
+
+**Example:**
+
+```just
+install:
+    if [ "$(uname)" = Darwin ]; then brew install jq; else apt-get install jq; fi
+```
+
+Use instead:
+
+```just
+[macos]
+install:
+    brew install jq
+
+[linux]
+install:
+    apt-get install jq
+```
+
+There is no automatic fix: the values differ (`Darwin` and `macos`).
+
+## JS012
+
+`manual-path-function` · complexity · warn by default
+
+`$(basename ...)`, `$(dirname ...)`, `$(realpath ...)` or `$(pwd)` on a known value
+
+**What it does:** flags command substitutions that compute a path just can
+compute: `$(basename X)` (`file_name`), `$(dirname X)`
+(`parent_directory`), `$(realpath X)` and `$(readlink -f X)`
+(`canonicalize`) when `X` is a literal or a `{{...}}` value, and `$(pwd)` or
+`$PWD` (`justfile_directory()`, or `invocation_directory()` with `[no-cd]`).
+
+**Why is this bad?** it starts a process for a value just already has.
+
+**Example:**
+
+```just
+pkg file:
+    tar czf "$(basename {{file}}).tgz" -C "$(pwd)" {{file}}
+```
+
+Use instead:
+
+```just
+pkg file:
+    tar czf "{{file_name(file)}}.tgz" -C "{{justfile_directory()}}" {{file}}
+```
+
+`$(realpath X)` is only flagged when the recipe runs in the justfile's
+directory: `canonicalize()` resolves a relative path against that directory
+even with `[working-directory]` or `[no-cd]`.
+
+**Fix:** maybe-incorrect:
+
+- the result is pasted into the script as text, so a value containing quotes
+  or `$` is read by the shell;
+- just stops with an error where the commands print something: `file_name`
+  of `/`, `.`, `..` or an empty value, `parent_directory` of `/` or an empty
+  value, and `canonicalize` of a path that does not exist;
+- an unquoted operand with spaces was several arguments to the command;
+- `$(pwd)` resolves symbolic links differently.
+
+## JS013
+
+`manual-builtin-value` · complexity · warn by default
+
+`$(nproc)`, `$(uuidgen)` or `$(date +FMT)` instead of a just function
+
+**What it does:** flags `$(nproc)` (and `getconf _NPROCESSORS_ONLN`,
+`sysctl -n hw.ncpu`), `$(uuidgen)` and `$(date +FORMAT)`.
+
+**Why is this bad?** just has `num_cpus()`, `uuid()`, `datetime(FORMAT)` and
+`datetime_utc(FORMAT)`, which work on every platform.
+
+**Example:**
+
+```just
+build:
+    make -j"$(nproc)"
+```
+
+Use instead:
+
+```just
+build:
+    make -j"{{num_cpus()}}"
+```
+
+`date` formats are only flagged when every `%` code means the same to
+`date` and to just's `datetime()`.
+
+**Fix:** maybe-incorrect. In a shebang or `[script]` recipe, just computes
+the value once, before the script starts; `nproc` follows
+`OMP_NUM_THREADS`; `uuidgen` prints upper case on macOS; and where the
+command is missing, the shell carried on with an empty value.
+
+## JS014
+
+`manual-confirm` · complexity · warn by default
+
+`read -p "Are you sure?"` instead of `[confirm]`
+
+**What it does:** flags `read -p` prompts that ask for a yes/no confirmation.
+
+**Why is this bad?** the `[confirm]` attribute (or `[confirm("prompt")]`)
+asks before the recipe runs, and `just --yes` answers it in scripts.
+
+**Example:**
+
+```just
+drop-db:
+    #!/usr/bin/env bash
+    read -p "Drop the database? [y/N] " answer
+    [ "$answer" = y ] || exit 1
+    dropdb app
+```
+
+Use instead:
+
+```just
+[confirm("Drop the database?")]
+drop-db:
+    dropdb app
+```
+
+There is no automatic fix.
+
+## JS015
+
+`manual-env-default` · pedantic · allow by default
+
+`${VAR:-default}` for an environment variable instead of `env()`
+
+**What it does:** flags `${VAR:-word}`, `${VAR-word}`, `${VAR:?}` and
+`${VAR?}` for an environment variable that the recipe does not set itself.
+
+**Why is this bad?** just's `env("VAR", "word")` and `env("VAR")` read the
+environment (including `.env` with `set dotenv-load`) in one place, and
+`just --evaluate` shows the result.
+
+**Example:**
+
+```just
+deploy:
+    ./deploy.sh --region "${AWS_REGION:-eu-west-1}"
+```
+
+Use instead:
+
+```just
+region := env("AWS_REGION", "eu-west-1")
+
+deploy:
+    ./deploy.sh --region "{{region}}"
+```
+
+**Fix:** maybe-incorrect. `env()` keeps a variable that is set but empty
+(`${VAR:-word}` and `${VAR:?}` do not); a missing variable for `env("VAR")`
+stops just with its own message and exit status 1 (a script recipe before
+it starts); and the value is pasted into the script as text, so quotes or
+`$` in it are read by the shell.

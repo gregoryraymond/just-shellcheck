@@ -7,6 +7,7 @@
 //! |-------------|---------|-------------|
 //! | correctness | deny    | error       |
 //! | suspicious  | warn    | warning     |
+//! | complexity  | warn    | info        |
 //! | style       | warn    | style       |
 //! | pedantic    | allow   | info        |
 //!
@@ -22,12 +23,10 @@
 //! above a recipe, or at the top of its body, applies to that recipe; one
 //! further down a recipe body applies to the next line.
 //!
-//! To add a lint: write a `fn(&Cx, &mut Vec<Finding>)` in `rules.rs` and add
-//! a [`Lint`] entry to [`LINTS`].
+//! To add a lint: write a `fn(&Cx, &mut Vec<Finding>)` and a [`Lint`] constant
+//! in the `rules` module of its group, and list it in [`LINTS`].
 
-mod rules;
-
-use crate::diagnostic::{Diagnostic, Level, Replacement, Suppress, url_for};
+use crate::diagnostic::{Applicability, Diagnostic, Level, Replacement, Suppress, url_for};
 use crate::justfile::{Directive, Justfile, Recipe, Settings, lint_attributes};
 use crate::script::Unit;
 use std::collections::HashMap;
@@ -37,6 +36,8 @@ use std::path::Path;
 pub enum Group {
     Correctness,
     Suspicious,
+    /// Shell code that re-implements something just already does.
+    Complexity,
     Style,
     Pedantic,
 }
@@ -46,6 +47,7 @@ impl Group {
         match self {
             Group::Correctness => "correctness",
             Group::Suspicious => "suspicious",
+            Group::Complexity => "complexity",
             Group::Style => "style",
             Group::Pedantic => "pedantic",
         }
@@ -53,12 +55,18 @@ impl Group {
     fn default_level(self) -> LintLevel {
         match self {
             Group::Correctness => LintLevel::Deny,
-            Group::Suspicious | Group::Style => LintLevel::Warn,
+            Group::Suspicious | Group::Complexity | Group::Style => LintLevel::Warn,
             Group::Pedantic => LintLevel::Allow,
         }
     }
-    fn all() -> [Group; 4] {
-        [Group::Correctness, Group::Suspicious, Group::Style, Group::Pedantic]
+    fn all() -> [Group; 5] {
+        [
+            Group::Correctness,
+            Group::Suspicious,
+            Group::Complexity,
+            Group::Style,
+            Group::Pedantic,
+        ]
     }
 }
 
@@ -104,7 +112,7 @@ impl Lint {
     }
 }
 
-pub use rules::LINTS;
+pub use crate::rules::LINTS;
 
 pub fn find(key: &str) -> Option<&'static Lint> {
     LINTS
@@ -129,8 +137,10 @@ pub struct Finding {
     pub message: String,
     /// Clippy-style `help:` text describing the suggestion.
     pub help: Option<String>,
-    /// Machine-applicable suggestion (0-based positions).
+    /// Suggested edit (0-based positions).
     pub fix: Vec<Replacement>,
+    /// Whether `fix` is certain to keep the recipe's behaviour.
+    pub applicability: Applicability,
     pub recipe: Option<String>,
     /// Unit the finding is in, for suppression comments.
     pub unit: Option<usize>,
@@ -282,8 +292,8 @@ pub fn run(cx: &Cx, config: &LintConfig) -> Vec<Diagnostic> {
                 LintLevel::Deny => Level::Error,
                 LintLevel::Warn => match lint.group {
                     Group::Correctness | Group::Suspicious => Level::Warning,
+                    Group::Complexity | Group::Pedantic => Level::Info,
                     Group::Style => Level::Style,
-                    Group::Pedantic => Level::Info,
                 },
             };
             out.push(to_diagnostic(cx, lint, f, level));
@@ -324,6 +334,7 @@ fn to_diagnostic(cx: &Cx, lint: &Lint, f: Finding, level: Level) -> Diagnostic {
             })
             .collect(),
         suppress,
+        applicability: f.applicability,
         url: url_for(lint.code),
     }
 }

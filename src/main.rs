@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 use anyhow::{Result, bail};
 use clap::{ArgAction, CommandFactory, FromArgMatches, Parser, ValueEnum};
+use just_lints::{self as lints, LintConfig, LintLevel};
 use just_shellcheck::diagnostic::Level;
-use just_shellcheck::lints::{self, LintConfig, LintLevel};
 use just_shellcheck::output::{self, Format};
 use just_shellcheck::shellcheck::{Backend, Shellcheck};
 use just_shellcheck::{Config, Input};
@@ -15,6 +15,25 @@ enum ColorChoice {
     Auto,
     Always,
     Never,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Severity {
+    Style,
+    Info,
+    Warning,
+    Error,
+}
+
+impl From<Severity> for Level {
+    fn from(s: Severity) -> Level {
+        match s {
+            Severity::Style => Level::Style,
+            Severity::Info => Level::Info,
+            Severity::Warning => Level::Warning,
+            Severity::Error => Level::Error,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -42,8 +61,8 @@ struct Cli {
     format: Format,
 
     /// Minimum severity to report.
-    #[arg(short = 'S', long, value_enum, default_value_t = Level::Style)]
-    severity: Level,
+    #[arg(short = 'S', long, value_enum, default_value_t = Severity::Style)]
+    severity: Severity,
 
     /// Codes or lint names to ignore (SC2086, 2086, JS004, noisy-echo).
     #[arg(short, long, value_delimiter = ',')]
@@ -72,6 +91,11 @@ struct Cli {
     /// Apply suggested fixes to the files, then report what is left.
     #[arg(long)]
     fix: bool,
+
+    /// With --fix, also apply fixes marked maybe-incorrect: they can change
+    /// behaviour in edge cases (empty arguments, when values are computed).
+    #[arg(long, requires = "fix")]
+    unsafe_fixes: bool,
 
     /// File name to use for text read from stdin; imports resolve from it.
     #[arg(long, value_name = "PATH")]
@@ -227,7 +251,7 @@ fn run() -> Result<ExitCode> {
 
     let shellcheck = Shellcheck {
         backend: backend(&cli)?,
-        severity: cli.severity,
+        severity: cli.severity.into(),
         exclude: cli.exclude.clone(),
         enable: cli.enable.clone(),
     };
@@ -247,7 +271,7 @@ fn run() -> Result<ExitCode> {
         follow_scripts: !cli.no_scripts,
         use_rc: !cli.norc,
         shell: cli.shell.clone(),
-        severity: cli.severity,
+        severity: cli.severity.into(),
         exclude: cli.exclude.clone(),
     };
     let inputs = inputs(&cli)?;
@@ -284,7 +308,7 @@ fn run() -> Result<ExitCode> {
                     continue;
                 }
                 let diags: Vec<_> = report.diagnostics.iter().filter(|d| &d.file == path).collect();
-                let (new, n) = just_shellcheck::fix::apply(src, &diags);
+                let (new, n) = just_shellcheck::fix::apply(src, &diags, cli.unsafe_fixes);
                 if n > 0 && new != *src {
                     std::fs::write(path, &new)?;
                     changed += n;

@@ -61,7 +61,25 @@ pub struct Attribute {
 #[derive(Debug, Clone)]
 pub struct Param {
     pub name: String,
+    /// Declared with `$`: passed to the shell as an environment variable.
     pub exported: bool,
+    /// `*` (zero or more) or `+` (one or more) for variadic parameters.
+    pub variadic: Option<char>,
+    /// The default value's source text (`"release"`), if any.
+    pub default: Option<String>,
+    /// Where the parameter is, when the recipe header is on one line.
+    pub span: Option<ParamSpan>,
+}
+
+/// Columns (0-based, in characters) of a parameter on the header line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParamSpan {
+    /// First character, including any `$`, `*` or `+`.
+    pub start: usize,
+    /// Just after the name.
+    pub name_end: usize,
+    /// Just after the default value (or the name).
+    pub end: usize,
 }
 
 /// A raw source line belonging to a recipe body.
@@ -91,6 +109,10 @@ pub struct Recipe {
     pub params: Vec<Param>,
     /// `# shellcheck ...` comments directly above the recipe header.
     pub directives: Vec<Directive>,
+    /// Line and column of the `:` that ends the parameters.
+    pub colon: (usize, usize),
+    /// Last line of the header (dependencies can continue it).
+    pub header_end_line: usize,
     pub body: Vec<BodyLine>,
 }
 
@@ -248,6 +270,12 @@ impl Scanner<'_> {
             match c {
                 '#' => {
                     col = chars.len();
+                }
+                // A line continuation (`a: \` then `  b`).
+                '\\' if col + 1 == chars.len() && line + 1 < self.lines.len() => {
+                    line += 1;
+                    col = 0;
+                    continue;
                 }
                 '"' | '\'' if self.starts_with(line, col, &c.to_string().repeat(3)) => {
                     let delim = c.to_string().repeat(3);
@@ -417,60 +445,85 @@ fn parse_attributes(text: &str) -> Vec<Attribute> {
 }
 
 /// Parse recipe parameters out of the text between the name and the colon.
-fn parse_params(text: &str) -> Vec<Param> {
+/// Parse recipe parameters out of the text between the name and the colon.
+/// `base` is the column where `text` starts, when the header is on one line.
+fn parse_params(text: &str, base: Option<usize>) -> Vec<Param> {
+    let c: Vec<char> = text.chars().collect();
     let mut params = Vec::new();
-    let mut depth = 0;
-    let mut quote: Option<char> = None;
-    let mut tokens = Vec::new();
-    let mut cur = String::new();
-    for c in text.chars() {
-        if let Some(q) = quote {
-            cur.push(c);
-            if c == q {
-                quote = None;
-            }
-            continue;
+    let mut i = 0;
+    let skip_ws = |mut i: usize| {
+        while i < c.len() && c[i].is_whitespace() {
+            i += 1;
         }
-        match c {
-            '"' | '\'' | '`' => {
-                quote = Some(c);
-                cur.push(c);
-            }
-            '(' => {
-                depth += 1;
-                cur.push(c);
-            }
-            ')' => {
-                depth -= 1;
-                cur.push(c);
-            }
-            c if c.is_whitespace() && depth == 0 => {
-                if !cur.is_empty() {
-                    tokens.push(std::mem::take(&mut cur));
-                }
-            }
-            _ => cur.push(c),
+        i
+    };
+    loop {
+        i = skip_ws(i);
+        if i >= c.len() {
+            break;
         }
-    }
-    if !cur.is_empty() {
-        tokens.push(cur);
-    }
-    for tok in tokens {
-        let mut t = tok.as_str();
+        let start = i;
         let mut exported = false;
-        loop {
-            if let Some(r) = t.strip_prefix('$') {
-                exported = true;
-                t = r;
-            } else if let Some(r) = t.strip_prefix(['+', '*']) {
-                t = r;
-            } else {
-                break;
+        let mut variadic = None;
+        while i < c.len() && matches!(c[i], '$' | '*' | '+') {
+            match c[i] {
+                '$' => exported = true,
+                v => variadic = Some(v),
             }
+            i += 1;
         }
-        let name: String = t.chars().take_while(|&c| is_ident_char(c)).collect();
+        let name_start = i;
+        while i < c.len() && is_ident_char(c[i]) {
+            i += 1;
+        }
+        let name: String = c[name_start..i].iter().collect();
+        let name_end = i;
+        let mut end = i;
+        let mut default = None;
+        let after = skip_ws(i);
+        if c.get(after) == Some(&'=') {
+            // The value: up to whitespace outside quotes and parentheses.
+            let vstart = skip_ws(after + 1);
+            let mut k = vstart;
+            let mut depth = 0;
+            let mut quote: Option<char> = None;
+            while k < c.len() {
+                let ch = c[k];
+                if let Some(q) = quote {
+                    if ch == '\\' && q == '"' {
+                        k += 2;
+                        continue;
+                    }
+                    if ch == q {
+                        quote = None;
+                    }
+                } else {
+                    match ch {
+                        '"' | '\'' | '`' => quote = Some(ch),
+                        '(' => depth += 1,
+                        ')' => depth -= 1,
+                        ch if ch.is_whitespace() && depth <= 0 => break,
+                        _ => {}
+                    }
+                }
+                k += 1;
+            }
+            default = Some(c[vstart..k.min(c.len())].iter().collect());
+            end = k.min(c.len());
+        }
+        i = end.max(start + 1);
         if !name.is_empty() && name.starts_with(is_ident_start) {
-            params.push(Param { name, exported });
+            params.push(Param {
+                name,
+                exported,
+                variadic,
+                default,
+                span: base.map(|b| ParamSpan {
+                    start: b + start,
+                    name_end: b + name_end,
+                    end: b + end,
+                }),
+            });
         }
     }
     params
@@ -715,7 +768,7 @@ pub fn parse(path: impl Into<PathBuf>, source: impl Into<String>) -> Justfile {
             s.extend(lines[cl][..cc].iter());
             s
         };
-        let params = parse_params(&header_text);
+        let params = parse_params(&header_text, (cl == i).then_some(name_col + name.len()));
         // Backticks in parameter defaults and dependency arguments.
         jf.backticks.extend(scan.backticks);
 
@@ -745,6 +798,8 @@ pub fn parse(path: impl Into<PathBuf>, source: impl Into<String>) -> Justfile {
             attributes: std::mem::take(&mut pending_attrs),
             params,
             directives: std::mem::take(&mut pending_directives),
+            colon: (cl, cc),
+            header_end_line: scan.end_line,
             body,
         });
         i = next.max(i + 1);

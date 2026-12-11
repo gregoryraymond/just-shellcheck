@@ -9,8 +9,11 @@ import {
   buildArgs,
   disableComment,
   disableLineText,
+  fixTitle,
   isJustfileName,
+  isSafeFix,
   parseOutput,
+  selectFixes,
   toUtf16,
 } from "./protocol";
 
@@ -198,24 +201,10 @@ function fixEdit(doc: vscode.TextDocument, fix: Replacement[], edit: vscode.Work
   }
 }
 
-function overlaps(a: Replacement[], b: Replacement[]): boolean {
-  const key = (r: Replacement, end: boolean) => (end ? r.endLine * 1e6 + r.endColumn : r.line * 1e6 + r.column);
-  return a.some((x) => b.some((y) => key(x, false) <= key(y, true) && key(y, false) <= key(x, true)));
-}
-
-/** One edit with every non-overlapping fix in the document. */
+/** One edit with every safe, non-overlapping fix in the document. */
 function fixAllEdit(doc: vscode.TextDocument): vscode.WorkspaceEdit | undefined {
-  const diags = (collection.get(doc.uri) ?? [])
-    .map((d) => origins.get(d))
-    .filter((d): d is JsDiagnostic => !!d && !!d.fix?.length)
-    // just-shellcheck's own suggestions first, as on the command line.
-    .sort((a, b) => Number(!a.name) - Number(!b.name));
-  const taken: Replacement[][] = [];
-  for (const d of diags) {
-    if (!taken.some((t) => overlaps(t, d.fix!))) {
-      taken.push(d.fix!);
-    }
-  }
+  const diags = (collection.get(doc.uri) ?? []).map((d) => origins.get(d)).filter((d): d is JsDiagnostic => !!d);
+  const taken = selectFixes(diags);
   if (!taken.length) {
     return undefined;
   }
@@ -239,7 +228,7 @@ class Actions implements vscode.CodeActionProvider {
     if (context.only?.contains(fixAllKind) || context.only?.contains(vscode.CodeActionKind.SourceFixAll)) {
       const edit = fixAllEdit(doc);
       if (edit) {
-        const a = new vscode.CodeAction("Apply all just-shellcheck fixes", fixAllKind);
+        const a = new vscode.CodeAction("Apply all safe just-shellcheck fixes", fixAllKind);
         a.edit = edit;
         actions.push(a);
       }
@@ -251,12 +240,12 @@ class Actions implements vscode.CodeActionProvider {
         continue;
       }
       if (d.fix?.length) {
-        const title = d.help ? `Fix: ${d.help}` : `Apply fix for ${d.code}`;
-        const a = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
+        const a = new vscode.CodeAction(fixTitle(d), vscode.CodeActionKind.QuickFix);
         a.edit = new vscode.WorkspaceEdit();
         fixEdit(doc, d.fix, a.edit);
         a.diagnostics = [diag];
-        a.isPreferred = true;
+        // Never auto-apply (e.g. on save) a fix that can change behaviour.
+        a.isPreferred = isSafeFix(d);
         actions.push(a);
       }
       if (d.suppress) {

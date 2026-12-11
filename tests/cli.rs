@@ -168,13 +168,46 @@ fn fix_rewrites_the_file() {
     std::fs::copy(fixtures().join("demo.just"), &path).unwrap();
     let out = exe()
         .arg(&path)
-        .args(["--fix", "-W", "pedantic", "-f", "gcc"])
+        .args(["--fix", "--unsafe-fixes", "-W", "pedantic", "-f", "gcc"])
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&out.stderr).contains("applied"));
     let fixed = std::fs::read_to_string(&path).unwrap();
     let expected = std::fs::read_to_string(fixtures().join("demo.fixed.just")).unwrap();
     assert_eq!(fixed, expected);
+}
+
+#[test]
+fn fix_skips_maybe_incorrect_fixes_by_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("justfile");
+    let src = "clean dir:\n    rm -rf {{dir}}\n\nwork:\n    cd sub\n    make\n";
+    std::fs::write(&path, src).unwrap();
+    let out = exe()
+        .arg(&path)
+        .args(["--fix", "--no-shellcheck", "-W", "pedantic", "-f", "json"])
+        .output()
+        .unwrap();
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    // line-state-lost is machine-applicable; unquoted-interpolation is not.
+    assert_eq!(fixed, "clean dir:\n    rm -rf {{dir}}\n\nwork:\n    cd sub && make\n");
+    let diags: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).unwrap();
+    let left = diags
+        .iter()
+        .find(|d| d["code"] == "JS003")
+        .expect("JS003 still reported");
+    assert_eq!(left["applicability"], "maybe-incorrect");
+    // `--unsafe-fixes` applies it too.
+    exe()
+        .arg(&path)
+        .args(["--fix", "--unsafe-fixes", "--no-shellcheck", "-W", "pedantic"])
+        .output()
+        .unwrap();
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("rm -rf {{quote(dir)}}")
+    );
 }
 
 #[test]
