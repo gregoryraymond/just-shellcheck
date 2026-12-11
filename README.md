@@ -103,8 +103,9 @@ build:
 
 Clippy-style checks for just-specific mistakes, and for shell code that
 re-implements something just has built in (parameter defaults, dependencies,
-`[working-directory]`, `[confirm]`, `env()`, path and value functions). Each
-has a `help:` and, where possible, a fix:
+`[working-directory]`, `[confirm]`, `[env]`, `[arg(pattern=...)]`, flags,
+`require()`, `set dotenv-load`, style constants, `env()`, path, hash and
+value functions). Each has a `help:` and, where possible, a fix:
 
 | Code  | Name                         | Group       | Default | Fix              |
 |-------|------------------------------|-------------|---------|------------------|
@@ -123,6 +124,14 @@ has a `help:` and, where possible, a fix:
 | JS013 | `manual-builtin-value`       | complexity  | warn    | review           |
 | JS014 | `manual-confirm`             | complexity  | warn    | help only        |
 | JS015 | `manual-env-default`         | pedantic    | allow   | review           |
+| JS016 | `script-path-in-recipe`      | correctness | deny    | yes (directory idioms), help only |
+| JS017 | `manual-require`             | complexity  | warn    | help only        |
+| JS018 | `manual-env-attribute`       | complexity  | warn    | yes, review (`PATH`, `HOME`, ...) |
+| JS019 | `manual-argument-pattern`    | complexity  | warn    | help only        |
+| JS020 | `manual-flag`                | complexity  | warn    | help only        |
+| JS021 | `manual-dotenv`              | complexity  | warn    | help only        |
+| JS022 | `manual-ansi-color`          | complexity  | warn    | help only        |
+| JS023 | `interpolation-in-backtick`  | correctness | deny    | review           |
 
 "yes" fixes are machine-applicable: `--fix` applies them. "review" fixes are
 maybe-incorrect: they change what the recipe does for some inputs (each
@@ -144,7 +153,7 @@ Scoping is the same as for shellcheck directives above.
 
 The rules live in the [`just-lints`](crates/just-lints) crate, which has no
 I/O and can be used on its own (`just_lints::check_source`). Adding a lint
-means writing one function in `crates/just-lints/src/rules/<group>.rs` and
+means writing one function in the group module under `crates/just-lints/src/rules/` and
 one entry in `LINTS`; it then appears in `--list-lints`, `--explain`, the
 docs and the editor.
 
@@ -216,7 +225,7 @@ Code map:
 | `crates/just-lints/src/justfile.rs` | Position-preserving justfile parser                    |
 | `crates/just-lints/src/script.rs`   | Shell code to standalone scripts with column maps      |
 | `crates/just-lints/src/engine.rs`   | The lint framework: groups, levels, scopes, docs       |
-| `crates/just-lints/src/rules/`      | The lints, one file per group                          |
+| `crates/just-lints/src/rules/`      | The lints, one module per group                        |
 | `crates/just-lints/src/fix.rs`      | Applying fixes                                         |
 | `crates/just-lints/tests/rules/`    | Per-lint tests, including behaviour under real `just`  |
 | `src/shellcheck.rs`           | Running shellcheck (process or embedded) and mapping results |

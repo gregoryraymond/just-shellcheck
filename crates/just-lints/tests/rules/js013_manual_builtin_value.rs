@@ -184,3 +184,190 @@ fn scripts_are_evaluated_before_they_start() {
     assert_ne!(lines(&a)[0], lines(&a)[1]);
     assert_eq!(lines(&b)[0], lines(&b)[1]);
 }
+
+// ---- just backticks and pipelines ------------------------------------------
+
+#[test]
+fn flags_just_backticks() {
+    for (bt, call) in [
+        ("`nproc`", "num_cpus()"),
+        ("`uuidgen`", "uuid()"),
+        ("`date +%F`", "datetime('%F')"),
+        ("`date -u '+%Y%m%d'`", "datetime_utc('%Y%m%d')"),
+        ("`cat VERSION`", "trim_end_match(read('VERSION'), \"\\n\")"),
+        ("`sha256sum Cargo.lock | cut -d' ' -f1`", "sha256_file('Cargo.lock')"),
+        (
+            "`shasum -a 256 Cargo.lock | awk '{print $1}'`",
+            "sha256_file('Cargo.lock')",
+        ),
+        ("`echo -n hi | sha256sum | cut -d ' ' -f 1`", "sha256('hi')"),
+        ("`echo hi | sha256sum | cut -d' ' -f1`", "sha256('hi' + \"\\n\")"),
+        ("`echo Hi | tr a-z A-Z`", "uppercase('Hi')"),
+        (
+            "`printf %s 'Hi there' | tr '[:upper:]' '[:lower:]'`",
+            "lowercase('Hi there')",
+        ),
+        ("`sha256sum f | cut -f1 -d ' '`", "sha256_file('f')"),
+        ("`sha256sum f | head -c 64`", "sha256_file('f')"),
+        ("`sha256sum f | cut -c1-64`", "sha256_file('f')"),
+    ] {
+        let src = jf(&format!("name := 'x'\nv := {bt}\n"));
+        let d = one(&src, CODE);
+        assert_eq!(marked(&src, &d), bt);
+        let cmd = &bt[1..bt.len() - 1];
+        assert_eq!(
+            d.message,
+            format!("`` `{cmd}` `` computes a value just has a function for")
+        );
+        assert_eq!(d.help, Some(format!("use `{call}`")), "{bt}");
+        assert_eq!(
+            fixed(&src, CODE, MaybeIncorrect),
+            jf(&format!("name := 'x'\nv := {call}\n"))
+        );
+    }
+    // Parameter defaults and interpolations, too.
+    one(&jf("r n=`nproc`:\n    make -j{{n}}\n"), CODE);
+    one(&jf("r:\n    echo {{`uuidgen`}}\n"), CODE);
+}
+
+#[test]
+fn ignores_other_backticks() {
+    for bt in [
+        "`date`",
+        "`cat -A VERSION`",
+        "`cat a b`",
+        "`sha256sum a b | cut -d' ' -f1`",
+        "`sha256sum a | cut -d' ' -f2`",
+        "`md5sum a | cut -d' ' -f1`",
+        "`echo hi | tr a-z B-Z`",
+        "`echo $HOME | tr a-z A-Z`",
+        "`echo -e hi | sha256sum | cut -d' ' -f1`",
+        "`echo 'a\\tb' | sha256sum | cut -d' ' -f1`",
+        "`sha256sum f | cut -d' ' -f1 -c1-64`",
+        // just does not interpolate backticks: this hashes the text `{{name}}`.
+        "`echo {{name}} | tr a-z A-Z`",
+        "`cat {{file}}`",
+        "```\nnproc\n```",
+    ] {
+        none(&jf(&format!("v := {bt}\n")), CODE);
+    }
+}
+
+#[test]
+fn flags_pipelines_in_recipes() {
+    for (sub, call) in [
+        ("$(sha256sum dist/app | cut -d' ' -f1)", "sha256_file('dist/app')"),
+        ("$(echo -n {{v}} | sha256sum | cut -d' ' -f1)", "sha256(v)"),
+        ("$(echo \"{{v}}\" | tr '[:lower:]' '[:upper:]')", "uppercase(v)"),
+    ] {
+        let src = jf(&format!("r v:\n    echo \"{sub}\"\n"));
+        let d = one(&src, CODE);
+        assert_eq!(marked(&src, &d), sub);
+        assert_eq!(d.help, Some(format!("use `{{{{{call}}}}}`")), "{sub}");
+    }
+}
+
+#[test]
+fn backtick_values_match() {
+    require_just!();
+    let files = [("VERSION", "1.2.3\n"), ("data", "some bytes\n"), ("sub/keep", "")];
+    let mut backticks = vec!["`cat VERSION`", "`date +%Y`"];
+    if have("nproc") {
+        backticks.push("`nproc`");
+    }
+    if have("sha256sum") {
+        backticks.extend([
+            "`sha256sum data | cut -d' ' -f1`",
+            "`echo -n 'MiXed-Case 1' | sha256sum | cut -d' ' -f1`",
+            "`echo 'MiXed  Case' | sha256sum | cut -d' ' -f1`",
+            "`sha256sum data | head -c 64`",
+        ]);
+    }
+    backticks.extend([
+        "`echo MiXed-Case-1 | tr a-z A-Z`",
+        "`printf %s 'MiXed Case' | tr A-Z a-z`",
+    ]);
+    for bt in backticks {
+        let src = jf(&format!("v := {bt}\n\nr:\n    @echo '{{{{v}}}}'\n"));
+        let out = fixed(&src, CODE, MaybeIncorrect);
+        same(&src, &out, &files, &[args(&["r"]), args(&["r"]).from("sub")]);
+    }
+}
+
+#[test]
+fn backtick_values_match_under_a_working_directory_setting() {
+    require_just!();
+    let src = jf("set working-directory := 'sub'\nv := `cat VERSION`\n\nr:\n    @echo '{{v}}'\n");
+    let out = fixed(&src, CODE, MaybeIncorrect);
+    same(
+        &src,
+        &out,
+        &[("VERSION", "top\n"), ("sub/VERSION", "sub\n")],
+        &[args(&["r"])],
+    );
+}
+
+#[test]
+fn a_backtick_strips_one_newline_and_read_none() {
+    require_just!();
+    // Why `cat` becomes `trim_end_match(read(F), "\n")`, and why it is only
+    // maybe-incorrect: a backtick also strips "\r\n", the expression does not.
+    let src = jf("v := `cat VERSION`\n\nr:\n    @printf '[%s]' '{{v}}'\n");
+    let out = fixed(&src, CODE, MaybeIncorrect);
+    same(&src, &out, &[("VERSION", "1.0\n\n")], &[args(&["r"])]);
+    let (a, b) = both(&src, &out, &[("VERSION", "1.0\r\n")], &args(&["r"]));
+    assert_eq!(a.stdout, "[1.0]");
+    assert_eq!(b.stdout, "[1.0\r]");
+}
+
+#[test]
+fn recipe_pipelines_match_for_ascii() {
+    require_just!();
+    let mut subs = vec![
+        "$(echo {{v}} | tr a-z A-Z)",
+        "$(echo \"{{v}}\" | tr '[:upper:]' '[:lower:]')",
+    ];
+    if have("sha256sum") {
+        subs.extend([
+            "$(sha256sum data | cut -d' ' -f1)",
+            "$(echo -n \"{{v}}\" | sha256sum | cut -d' ' -f1)",
+            "$(printf '%s\\n' \"{{v}}\" | sha256sum | cut -d' ' -f1)",
+        ]);
+    }
+    for sub in subs {
+        let src = jf(&format!("r v:\n    @echo \"{sub}\"\n"));
+        let out = fixed(&src, CODE, MaybeIncorrect);
+        same(
+            &src,
+            &out,
+            &[("data", "x\n")],
+            &[args(&["r", "abc"]), args(&["r", "Hello World 9"]), args(&["r", "a-Z_"])],
+        );
+    }
+}
+
+#[test]
+fn case_conversion_differs_outside_ascii() {
+    require_just!();
+    // `tr a-z A-Z` only knows ASCII; `uppercase()` knows Unicode.
+    let src = jf("r v:\n    @echo \"$(echo {{v}} | tr a-z A-Z)\"\n");
+    let out = fixed(&src, CODE, MaybeIncorrect);
+    let (a, b) = both(&src, &out, &[], &args(&["r", "café"]));
+    assert_eq!(b.stdout, "CAFÉ\n");
+    assert_ne!(a.stdout, b.stdout);
+}
+
+#[test]
+fn an_interpolated_value_with_backslashes_differs_with_dash_echo() {
+    require_just!();
+    // A literal with a backslash is refused; an interpolated value can still
+    // hold one, which is why these fixes are maybe-incorrect.
+    if !std::fs::read_link("/bin/sh").is_ok_and(|t| t.to_string_lossy().contains("dash")) {
+        return;
+    }
+    let src = jf("r v:\n    @echo \"$(echo {{v}} | tr a-z A-Z)\"\n");
+    let out = fixed(&src, CODE, MaybeIncorrect);
+    let (a, b) = both(&src, &out, &[], &args(&["r", "a\\tb"]));
+    assert_eq!(b.stdout, "A\\TB\n");
+    assert_ne!(a.stdout, b.stdout);
+}

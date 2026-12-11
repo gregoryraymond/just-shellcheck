@@ -34,6 +34,14 @@ applies to the next line.
 | [JS013](#js013) | `manual-builtin-value` | complexity | warn | `$(nproc)`, `$(uuidgen)` or `$(date +FMT)` instead of a just function |
 | [JS014](#js014) | `manual-confirm` | complexity | warn | `read -p "Are you sure?"` instead of `[confirm]` |
 | [JS015](#js015) | `manual-env-default` | pedantic | allow | `${VAR:-default}` for an environment variable instead of `env()` |
+| [JS016](#js016) | `script-path-in-recipe` | correctness | deny | `$0` or `BASH_SOURCE` in a shebang or `[script]` recipe names a temporary file |
+| [JS017](#js017) | `manual-require` | complexity | warn | `command -v tool || exit` instead of `require('tool')` |
+| [JS018](#js018) | `manual-env-attribute` | complexity | warn | every line of a recipe sets the same environment variable |
+| [JS019](#js019) | `manual-argument-pattern` | complexity | warn | a shell check that an argument matches a pattern, instead of `[arg(..., pattern=...)]` |
+| [JS020](#js020) | `manual-flag` | complexity | warn | an argument compared with `--flag` in the shell, instead of `[arg(..., long=..., value=...)]` |
+| [JS021](#js021) | `manual-dotenv` | complexity | warn | `source .env` in a recipe instead of `set dotenv-load` |
+| [JS022](#js022) | `manual-ansi-color` | complexity | warn | ANSI escape codes or `tput` for colors instead of just's style constants |
+| [JS023](#js023) | `interpolation-in-backtick` | correctness | deny | `{{...}}` inside a backtick is passed to the shell as text |
 
 ## JS001
 
@@ -530,3 +538,299 @@ deploy:
 stops just with its own message and exit status 1 (a script recipe before
 it starts); and the value is pasted into the script as text, so quotes or
 `$` in it are read by the shell.
+
+## JS016
+
+`script-path-in-recipe` · correctness · deny by default
+
+`$0` or `BASH_SOURCE` in a shebang or `[script]` recipe names a temporary file
+
+**What it does:** flags `$0`, `${0...}` and `BASH_SOURCE` in shebang and
+`[script]` recipes, for example the "directory of this script" idiom
+`$(dirname "$0")` or `$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)`.
+
+**Why is this bad?** just writes the recipe body to a temporary file such as
+`/tmp/just-Xf3k/build` and runs that, so `$0` is the temporary file and its
+directory is a temporary directory, not the one the justfile is in. Files
+looked up "next to the script" are not found.
+
+**Example:**
+
+```just
+build:
+    #!/usr/bin/env bash
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    "$here/scripts/build.sh"
+```
+
+Use instead:
+
+```just
+build:
+    #!/usr/bin/env bash
+    here="{{source_directory()}}"
+    "$here/scripts/build.sh"
+```
+
+`source_directory()` is the directory of the file the recipe is written in
+(the justfile, or the imported file); `justfile_directory()` is the root
+justfile's.
+
+**Fix:** machine-applicable for the directory idioms (`dirname`, optionally
+inside `cd ... && pwd`, `realpath` or `readlink -f`): they become
+`{{source_directory()}}`. Other uses of `$0` are only reported. Linewise
+recipes are not flagged: there `$0` is the shell's name (`sh`), and
+`dirname "$0"` happens to be `.`, the working directory.
+
+## JS017
+
+`manual-require` · complexity · warn by default
+
+`command -v tool || exit` instead of `require('tool')`
+
+**What it does:** flags shell checks that a program is installed, followed
+by `exit`: `command -v jq >/dev/null || exit 1`, `which jq || { ...; exit 1; }`,
+`if ! hash jq 2>/dev/null; then ... exit 1; fi`, and the same with `type`.
+
+**Why is this bad?** `require('jq')` finds the program on `PATH` and stops
+with "could not find executable `jq`" when it is missing, without a shell.
+Written where the program is run, `{{require('jq')}} .name data.json`, the
+check and the use cannot drift apart.
+
+**Example:**
+
+```just
+names:
+    command -v jq >/dev/null || { echo "install jq"; exit 1; }
+    jq -r .name package.json
+```
+
+Use instead:
+
+```just
+names:
+    {{require('jq')}} -r .name package.json
+```
+
+There is no automatic fix. As a top-level variable (`jq := require('jq')`)
+the check runs before every recipe, not only the ones that use it, unless
+`set lazy` is on. Your own message and exit status are replaced by just's.
+
+## JS018
+
+`manual-env-attribute` · complexity · warn by default
+
+every line of a recipe sets the same environment variable
+
+**What it does:** flags a linewise recipe (two or more lines) whose every
+line starts with the same assignments, `RUST_LOG=debug cargo ...`, or with
+`export NAME=value &&`.
+
+**Why is this bad?** `[env('RUST_LOG', 'debug')]` sets the variable for the
+whole recipe in one place.
+
+**Example:**
+
+```just
+test:
+    RUST_LOG=debug cargo test
+    RUST_LOG=debug cargo test --doc
+```
+
+Use instead:
+
+```just
+[env('RUST_LOG', 'debug')]
+test:
+    cargo test
+    cargo test --doc
+```
+
+Only literal values are converted, and a line is left alone when the
+difference would show: an assignment prefix applies to one command, while
+`[env]` applies to the whole shell, so lines that expand the variable
+themselves (`FOO=1 echo $FOO`), run several commands (`&&`, `|`, `;`) or
+use command substitutions are not flagged.
+
+**Fix:** machine-applicable, except for variables the shell itself reads
+(`PATH`, `IFS`, `HOME`, `CDPATH`, `LANG`, `LC_*`, ...), where it is
+maybe-incorrect: with `[env]` the shell also sees them, which changes
+command lookup, word splitting, `~` or glob order.
+
+## JS019
+
+`manual-argument-pattern` · complexity · warn by default
+
+a shell check that an argument matches a pattern, instead of `[arg(..., pattern=...)]`
+
+**What it does:** flags shell code that rejects a recipe argument unless it
+matches a pattern, then exits:
+
+- `case {{env}} in dev|staging|prod) ;; *) echo "bad env"; exit 1;; esac`
+- `[[ {{n}} =~ ^[0-9]+$ ]] || exit 1`
+- `echo "{{n}}" | grep -Eq '^[0-9]+$' || { echo "not a number"; exit 1; }`
+
+**Why is this bad?** `[arg('env', pattern='dev|staging|prod')]` makes just
+check the argument before anything runs, names the parameter and the
+pattern in its error, and shows the pattern in `just --usage`.
+
+**Example:**
+
+```just
+deploy env:
+    case {{env}} in dev|prod) ;; *) echo "unknown env"; exit 1;; esac
+    ./deploy.sh {{env}}
+```
+
+Use instead:
+
+```just
+[arg('env', pattern='dev|prod')]
+deploy env:
+    ./deploy.sh {{env}}
+```
+
+There is no automatic fix; the help shows the attribute. `case` patterns are
+translated from globs, and `=~` / `grep -E` patterns are anchored the way
+just anchors (`^(?:...)$`). Regular expression dialects differ in corners
+(POSIX classes like `[[:digit:]]` work in both; back-references do not).
+The error message and exit status become just's.
+
+## JS020
+
+`manual-flag` · complexity · warn by default
+
+an argument compared with `--flag` in the shell, instead of `[arg(..., long=..., value=...)]`
+
+**What it does:** flags a test of a recipe parameter against a literal that
+looks like an option, such as `[ "{{force}}" = "--force" ]`.
+
+**Why is this bad?** the parameter is really a flag. With
+`[arg('force', long='force', value='true')]` (and a default, to make it
+optional) just accepts `--force` anywhere in the arguments, lists it in
+`just --usage`, and rejects misspellings; the recipe tests the value just
+gives it.
+
+**Example:**
+
+```just
+clean force='':
+    if [ "{{force}}" = "--force" ]; then rm -rf build; else echo "dry run"; fi
+```
+
+Use instead:
+
+```just
+[arg('force', long='force', value='--force')]
+clean force='':
+    if [ "{{force}}" = "--force" ]; then rm -rf build; else echo "dry run"; fi
+```
+
+There is no automatic fix. With the attribute, the flag can no longer be
+passed positionally (`just clean --force` still works; `just clean x`
+does not).
+
+## JS021
+
+`manual-dotenv` · complexity · warn by default
+
+`source .env` in a recipe instead of `set dotenv-load`
+
+**What it does:** flags `source .env`, `. ./.env`, `set -a; . .env` and
+`export $(cat .env | xargs)` style loading of dotenv files in recipes.
+
+**Why is this bad?** `set dotenv-load` (or `set dotenv-path := 'file'`)
+loads the file once for every recipe and backtick, without a shell, and
+makes the values available to `env()`.
+
+**Example:**
+
+```just
+run:
+    set -a && . ./.env && ./server
+```
+
+Use instead:
+
+```just
+set dotenv-load
+
+run:
+    ./server
+```
+
+There is no automatic fix: just's dotenv parser is not a shell (no
+`$(...)`, and `$VAR` is only expanded in double quotes), variables already
+in the environment win unless `set dotenv-override` is on, and the setting
+applies to every recipe.
+
+## JS022
+
+`manual-ansi-color` · complexity · warn by default
+
+ANSI escape codes or `tput` for colors instead of just's style constants
+
+**What it does:** flags ANSI escape sequences written out in recipes
+(`\033[31m`, `\e[1;32m`, `\x1b[0m`) and `$(tput setaf 1)`, `$(tput bold)`,
+`$(tput sgr0)`.
+
+**Why is this bad?** just has constants for them (`RED`, `BOLD`, `NORMAL`,
+...) and `style()` for the rest (`style('dim')`, `style('208')`,
+`style('bg:#ff8000')`), which are easier to read than numbers and do not
+depend on how `echo` treats backslashes in the shell at hand. A combined
+code such as `\033[1;32m` becomes `{{BOLD + GREEN}}`, which prints one
+escape per style; the result looks the same.
+
+**Example:**
+
+```just
+done:
+    @printf '\033[1;32mdone\033[0m\n'
+```
+
+Use instead:
+
+```just
+done:
+    @echo '{{BOLD + GREEN}}done{{NORMAL}}'
+```
+
+There is no automatic fix: whether the original escape is interpreted
+depends on the command (`printf` formats and `echo -e` interpret it, `echo`
+in bash does not), so the help shows the constants to use. Bright colors
+(`\033[91m`) have no exact equivalent and get general help.
+
+## JS023
+
+`interpolation-in-backtick` · correctness · deny by default
+
+`{{...}}` inside a backtick is passed to the shell as text
+
+**What it does:** flags `{{...}}` inside just backticks
+(`` v := `git log {{branch}}` ``).
+
+**Why is this bad?** just does not interpolate backticks: the shell gets the
+characters `{{branch}}`, not the value of `branch`.
+
+**Example:**
+
+```just
+branch := 'main'
+log := `git log --oneline {{branch}}`
+```
+
+Use instead:
+
+```just
+branch := 'main'
+log := shell('git log --oneline "$1"', branch)
+```
+
+`shell(command, args...)` runs `command` with the shell just uses for
+backticks, with `args` as `$1`, `$2`, ...; the values are never parsed as
+shell code.
+
+**Fix:** maybe-incorrect (the command's output changes, which is the point):
+single-line backticks whose `{{...}}` are outside single quotes become a
+`shell()` call, each interpolation passed as an argument. Others are only
+reported.

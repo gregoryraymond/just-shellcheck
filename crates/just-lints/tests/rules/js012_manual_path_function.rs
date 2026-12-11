@@ -263,3 +263,67 @@ fn pwd_keeps_a_symlinked_path_and_just_does_not() {
     assert_eq!(outcomes[0].stdout, "$ROOT/link\n", "the shell's logical directory");
     assert_eq!(outcomes[1].stdout, "$ROOT/real\n", "just's physical directory");
 }
+
+// ---- just backticks ----------------------------------------------------------
+
+#[test]
+fn flags_just_backticks() {
+    for (bt, call) in [
+        ("`pwd`", "justfile_directory()"),
+        ("`basename src/main.rs`", "file_name('src/main.rs')"),
+        ("`dirname src/main.rs`", "parent_directory('src/main.rs')"),
+        ("`realpath target`", "canonicalize('target')"),
+        ("`readlink -f target`", "canonicalize('target')"),
+    ] {
+        let src = jf(&format!("v := {bt}\n"));
+        let d = one(&src, CODE);
+        assert_eq!(marked(&src, &d), bt);
+        assert_eq!(d.message, format!("`` {bt} `` computes a path just has a function for"));
+        assert_eq!(d.help, Some(format!("use `{call}`")));
+        assert_eq!(fixed(&src, CODE, MaybeIncorrect), jf(&format!("v := {call}\n")));
+    }
+}
+
+#[test]
+fn ignores_backticks_that_differ() {
+    for src in [
+        // The directory moves with the setting; canonicalize() does not.
+        jf("set working-directory := 'sub'\nv := `pwd`\n"),
+        jf("set working-directory := 'sub'\nv := `realpath x`\n"),
+        // Not interpolated by just.
+        jf("v := `basename {{f}}`\n"),
+        jf("v := `basename -s .rs a.rs`\n"),
+        jf("v := `pwd -P`\n"),
+    ] {
+        none(&src, CODE);
+    }
+}
+
+#[test]
+fn backtick_paths_match() {
+    require_just!();
+    let files = [("src/main.rs", ""), ("target/keep", ""), ("sub/keep", "")];
+    for bt in [
+        "`pwd`",
+        "`basename src/main.rs`",
+        "`dirname src/main.rs`",
+        "`dirname main.rs`",
+        "`basename src/`",
+        "`realpath target`",
+        "`realpath src/../target`",
+    ] {
+        let src = jf(&format!("v := {bt}\n\nr:\n    @echo '{{{{v}}}}'\n"));
+        let out = fixed(&src, CODE, MaybeIncorrect);
+        same(&src, &out, &files, &[args(&["r"]), args(&["r"]).from("sub")]);
+    }
+}
+
+#[test]
+fn backticks_run_in_the_justfile_directory_even_for_no_cd() {
+    require_just!();
+    // So `pwd` in a backtick is justfile_directory(), never invocation_directory().
+    let src = jf("[no-cd]\nr:\n    @echo '{{`pwd`}}'\n");
+    let out = fixed(&src, CODE, MaybeIncorrect);
+    assert_eq!(out, jf("[no-cd]\nr:\n    @echo '{{justfile_directory()}}'\n"));
+    same(&src, &out, &[("sub/keep", "")], &[args(&["r"]).from("sub")]);
+}

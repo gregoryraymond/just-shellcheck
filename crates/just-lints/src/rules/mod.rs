@@ -27,4 +27,12 @@ pub static LINTS: &[Lint] = &[
     complexity::MANUAL_BUILTIN_VALUE,
     complexity::MANUAL_CONFIRM,
     pedantic::MANUAL_ENV_DEFAULT,
+    correctness::SCRIPT_PATH_IN_RECIPE,
+    complexity::MANUAL_REQUIRE,
+    complexity::MANUAL_ENV_ATTRIBUTE,
+    complexity::MANUAL_ARGUMENT_PATTERN,
+    complexity::MANUAL_FLAG,
+    complexity::MANUAL_DOTENV,
+    complexity::MANUAL_ANSI_COLOR,
+    correctness::INTERPOLATION_IN_BACKTICK,
 ];

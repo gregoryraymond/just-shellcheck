@@ -212,6 +212,55 @@ pub fn lint_attributes(text: &str) -> Vec<(String, String)> {
     out
 }
 
+/// Backticks inside the `{{...}}` interpolations of a recipe line.
+fn interpolation_backticks(chars: &[char], line: usize) -> Vec<Backtick> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 1 < chars.len() {
+        if chars[i] == '{' && chars[i + 1] == '{' {
+            // `{{{{` is an escaped `{{`.
+            if chars.get(i + 2) == Some(&'{') && chars.get(i + 3) == Some(&'{') {
+                i += 4;
+                continue;
+            }
+            let mut k = i + 2;
+            let mut quote: Option<char> = None;
+            while k < chars.len() {
+                let c = chars[k];
+                match quote {
+                    Some(q) if c == q => quote = None,
+                    Some('"') if c == '\\' => k += 1,
+                    Some(_) => {}
+                    None if c == '\'' || c == '"' => quote = Some(c),
+                    None if c == '`' => {
+                        let Some(end) = (k + 1..chars.len()).find(|&e| chars[e] == '`') else {
+                            return out;
+                        };
+                        // Not a ```...``` block (those span lines).
+                        if end > k + 1 {
+                            out.push(Backtick {
+                                fragments: vec![Fragment {
+                                    line,
+                                    col: k + 1,
+                                    text: chars[k + 1..end].iter().collect(),
+                                }],
+                            });
+                        }
+                        k = end;
+                    }
+                    None if c == '}' && chars.get(k + 1) == Some(&'}') => break,
+                    None => {}
+                }
+                k += 1;
+            }
+            i = k + 2;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
 fn is_ident_start(c: char) -> bool {
     c.is_ascii_alphabetic() || c == '_'
 }
@@ -789,6 +838,9 @@ pub fn parse(path: impl Into<PathBuf>, source: impl Into<String>) -> Justfile {
         while body.last().is_some_and(|b| b.text.trim().is_empty()) {
             body.pop();
         }
+        for b in &body {
+            jf.backticks.extend(interpolation_backticks(&lines[b.line], b.line));
+        }
         let next = body.last().map_or(scan.end_line + 1, |b| b.line + 1);
 
         jf.recipes.push(Recipe {
@@ -851,6 +903,20 @@ test:
         assert_eq!(b.body.len(), 2);
         assert_eq!(jf.recipes[1].name, "test");
         assert_eq!(jf.recipes[1].body[0].text, "\tcargo test");
+    }
+
+    #[test]
+    fn backticks_in_recipe_interpolations() {
+        let jf = parse(
+            "justfile",
+            "r:\n    echo {{`uuidgen`}} '{{x}}' `date` {{ 'a`b' + `pwd` }} {{{{`no`}}\n",
+        );
+        let texts: Vec<&str> = jf.backticks.iter().map(|b| b.fragments[0].text.as_str()).collect();
+        assert_eq!(texts, ["uuidgen", "pwd"]);
+        assert_eq!(
+            (jf.backticks[0].fragments[0].line, jf.backticks[0].fragments[0].col),
+            (1, 12)
+        );
     }
 
     #[test]
