@@ -1,0 +1,27 @@
+{
+  "name": "just-shellcheck",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "..",
+    "target": "dev"
+  },
+  "remoteEnv": {
+    "CARGO_TARGET_DIR": "${containerWorkspaceFolder}/target"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "tamasfe.even-better-toml",
+        "nefrob.vscode-just-syntax",
+        "timonwong.shellcheck",
+        "haskell.haskell"
+      ],
+      "settings": {
+        "rust-analyzer.cargo.features": [],
+        "justShellcheck.executablePath": "${containerWorkspaceFolder}/target/debug/just-shellcheck"
+      }
+    }
+  },
+  "postCreateCommand": "cargo build && npm ci --prefix editors/vscode --no-audit --no-fund"
+}

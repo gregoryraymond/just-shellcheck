@@ -1,0 +1,22 @@
+# shellcheck disable=SC2035
+
+import 'common.just'
+mod tools
+
+set dotenv-load
+
+ci: lint
+    ./scripts/check.sh
+    echo $DATABASE_URL $missing
+
+# just-shellcheck: allow(noisy-echo)
+loud:
+    echo one
+
+quiet:
+    # just-shellcheck: allow(noisy-echo)
+    echo one
+    echo two
+    @# shellcheck disable=SC2086
+    rm $x
+    rm $y

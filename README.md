@@ -1,0 +1,197 @@
+# just-shellcheck
+
+Run [ShellCheck](https://www.shellcheck.net) on the shell code inside your
+[justfiles](https://github.com/casey/just), with diagnostics that point at the
+justfile itself, plus clippy-style lints for mistakes that come from how
+`just` runs recipes.
+
+```console
+$ just-shellcheck
+error[JS001[line-state-lost]]: `cd` only changes the directory for this line: just runs each recipe line in a new shell
+ --> justfile:8:5 (recipe `build`)
+  |
+8 |     cd frontend
+  |     ^^
+  |
+  = help: run both in one shell: `cd frontend && npm run build -- --mode {{target}}`
+  = note: https://github.com/gregoryraymond/just-shellcheck/blob/main/docs/checks.md#js001
+
+info[SC2086]: Double quote to prevent globbing and word splitting.
+  --> justfile:14:13 (recipe `clean`)
+   |
+14 | 	FILES=$(ls $dir)
+   | 	           ^^^^
+   |
+   = help: a fix is available (run with --fix)
+   = note: https://www.shellcheck.net/wiki/SC2086
+
+summary: 1 error, 1 info (2 fixable with `--fix`)
+```
+
+It comes as a command-line tool and a VS Code extension.
+
+## What gets checked
+
+| Shell code in a justfile                                   | Checked as                                                                 |
+|------------------------------------------------------------|----------------------------------------------------------------------------|
+| Linewise recipe lines                                      | One script per line (just runs each line in its own shell), with the `set shell` dialect |
+| Shebang recipes (`#!/usr/bin/env bash`)                    | One script; the shebang picks the dialect. Non-shell shebangs (python, ...) are skipped |
+| `[script]` / `[script("bash")]` recipes                    | One script, with the attribute's or `set script-interpreter`'s dialect     |
+| Backticks (`` x := `git describe` ``, ```` ``` ```` blocks) | One script each                                                            |
+| Scripts that recipes run (`./scripts/build.sh`, `bash ci/test`) | The file on disk, as shellcheck normally would (`--no-scripts` to skip) |
+| `import` and `mod` files                                   | Followed recursively; imports share settings (`--no-imports` to skip)      |
+
+How just's own syntax is handled:
+
+* `{{ interpolations }}` become same-length placeholder words, so every column
+  maps back exactly. Shellcheck's "this expression is constant" warnings caused
+  by placeholders are dropped.
+* `@` and `-` line prefixes, line continuations, `{{{{` escapes, tabs and
+  non-ASCII text all keep exact positions.
+* Variables just puts in the environment are declared: `export` assignments,
+  `$param` parameters, `set export`, and the names in `.env` with
+  `set dotenv-load`.
+* `set shell` and `[script(...)]` interpreters other than sh, bash, dash and
+  ksh (zsh, fish, pwsh, nu, python) are reported as skipped, not checked.
+
+## Install
+
+```sh
+cargo install just-shellcheck
+```
+
+It runs the `shellcheck` executable, which must be installed
+(`apt install shellcheck`, `brew install shellcheck`, `scoop install shellcheck`,
+...), or set `--shellcheck-path` / `SHELLCHECK_PATH`. Alternatively ShellCheck
+can be [linked in](#embedded-shellcheck).
+
+## Usage
+
+```sh
+just-shellcheck                      # the justfile just would use here
+just-shellcheck path/to/justfile dir/
+just-shellcheck --fix                # apply suggested fixes
+just-shellcheck -S warning -e SC2086,noisy-echo
+just-shellcheck --format github      # GitHub Actions annotations (also: human, gcc, json)
+cat justfile | just-shellcheck --stdin-filename justfile -
+just-shellcheck --dump-scripts       # show the scripts that are given to shellcheck
+```
+
+Exit status: 0 when there is nothing to report, 1 when there are findings,
+2 on errors (for example shellcheck is missing).
+
+### Silencing findings
+
+ShellCheck directives work where you would expect them:
+
+```just
+# shellcheck disable=SC2034          <- not attached to a recipe: whole file
+
+# shellcheck disable=SC2086          <- directly above a recipe: that recipe
+build:
+    # shellcheck disable=SC2046      <- top of a body: the whole recipe
+    echo $(ls)
+    @# shellcheck disable=SC2086     <- in a body: the next line
+    rm $file
+```
+
+(`@#` keeps just from echoing the comment line.) Your `.shellcheckrc`
+`disable=` and `enable=` lines apply too; `--norc` ignores them.
+
+### just-shellcheck's own lints
+
+Clippy-style checks for just-specific mistakes, each with a `help:` and,
+where possible, a machine-applicable fix:
+
+| Code  | Name                         | Group       | Default |
+|-------|------------------------------|-------------|---------|
+| JS001 | `line-state-lost`            | correctness | deny    |
+| JS002 | `positional-without-setting` | correctness | deny    |
+| JS003 | `unquoted-interpolation`     | pedantic    | allow   |
+| JS004 | `noisy-echo`                 | style       | warn    |
+| JS005 | `missing-strict-mode`        | pedantic    | allow   |
+| JS006 | `parameter-not-exported`     | correctness | deny    |
+
+Full descriptions: [docs/checks.md](docs/checks.md), or
+`just-shellcheck --explain JS001`. Set levels with `-A/--allow`, `-W/--warn`
+and `-D/--deny` (a code, name, group, or `all` for every group except
+pedantic; later flags win), or in the justfile:
+
+```just
+# just-shellcheck: allow(noisy-echo) warn(pedantic)
+```
+
+Scoping is the same as for shellcheck directives above.
+
+Adding a lint means writing one function in
+[`src/lints/rules.rs`](src/lints/rules.rs) and one entry in `LINTS`; it then
+appears in `--list-lints`, `--explain`, the docs and the editor.
+
+## VS Code
+
+The extension in [`editors/vscode`](editors/vscode) lints justfiles as you
+type, and offers quick fixes (the suggested fixes, and "disable for this line,
+recipe or file"), a "fix all" source action, and a workspace-wide lint command.
+It runs the `just-shellcheck` CLI, so install that first. See its
+[README](editors/vscode/README.md).
+
+## Embedded ShellCheck
+
+By default just-shellcheck runs the `shellcheck` program. Built with the
+`embedded` feature, it links the ShellCheck Haskell library into the binary
+instead, so it needs no `shellcheck` at all:
+
+```sh
+cargo install just-shellcheck --features embedded
+just-shellcheck --print-backend      # embedded (linked ShellCheck library) / ShellCheck 0.10.0
+```
+
+* Nothing is bundled, unpacked or spawned at run time: ShellCheck runs
+  in-process. This avoids the patterns antivirus and endpoint policies flag
+  (an executable that writes out and runs another executable).
+* All `unsafe` code is in one crate, [`crates/shellcheck-shim`](crates/shellcheck-shim),
+  which wraps a small Haskell shim exporting a C interface. The main crate is
+  `#![forbid(unsafe_code)]`.
+* Building needs GHC. The shim's build script gets ShellCheck from
+  `cabal install --lib ShellCheck` (default), from an unpacked source release
+  (`SHELLCHECK_SHIM_SOURCE`, no network), or uses a prebuilt
+  `libshellcheck_shim.a` (`SHELLCHECK_SHIM_LIB`). See
+  [`build.rs`](crates/shellcheck-shim/build.rs) for every knob.
+* The binary is bigger (about 40 MB stripped against 2 MB) and needs `libgmp`
+  and `libffi` at run time.
+* Output is identical to the `process` backend: the shim uses ShellCheck's own
+  `json1` encoding.
+
+> **License note:** ShellCheck is GPL-3.0. A binary built with `embedded`
+> links it, so that binary must be distributed under the GPL-3.0. The default
+> build only runs `shellcheck` as a separate program.
+
+## Development
+
+Everything needed to build and test, including GHC for the embedded feature
+and Node for the extension, is described as code in the [`Dockerfile`](Dockerfile)
+and used by the [dev container](.devcontainer/devcontainer.json):
+
+```sh
+just test            # Rust tests, then the extension's tests against the CLI
+just lint            # rustfmt, clippy, and just-shellcheck on its own justfile
+just docker          # build and test everything in the toolchain image
+```
+
+Code map:
+
+| Path                          | What                                                         |
+|-------------------------------|--------------------------------------------------------------|
+| `src/justfile.rs`             | Position-preserving justfile parser                          |
+| `src/script.rs`               | Shell code to standalone scripts with column maps            |
+| `src/shellcheck.rs`           | Running shellcheck (process or embedded) and mapping results |
+| `src/lints/`                  | The lint framework (`mod.rs`) and the lints (`rules.rs`)     |
+| `src/fix.rs`, `src/output.rs` | `--fix`, output formats                                      |
+| `crates/shellcheck-shim/`     | FFI to the ShellCheck Haskell library (all `unsafe` is here) |
+| `editors/vscode/`             | The VS Code extension                                        |
+
+## License
+
+just-shellcheck is licensed under either of [MIT](LICENSE-MIT) or
+[Apache-2.0](LICENSE-APACHE), at your option. `crates/shellcheck-shim` is
+GPL-3.0, as it links ShellCheck.

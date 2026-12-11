@@ -1,0 +1,171 @@
+{
+  "name": "just-shellcheck",
+  "displayName": "just-shellcheck",
+  "description": "ShellCheck and clippy-style lints for the shell code in justfiles",
+  "version": "0.1.0",
+  "publisher": "gregoryraymond",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gregoryraymond/just-shellcheck",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters"
+  ],
+  "keywords": [
+    "just",
+    "justfile",
+    "shellcheck",
+    "lint",
+    "shell"
+  ],
+  "main": "./out/src/extension.js",
+  "activationEvents": [
+    "onLanguage:just",
+    "workspaceContains:**/[jJ]ustfile",
+    "workspaceContains:**/.justfile",
+    "workspaceContains:**/*.just"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "just",
+        "aliases": [
+          "Just",
+          "just"
+        ],
+        "filenames": [
+          "justfile",
+          "Justfile",
+          "JUSTFILE",
+          ".justfile"
+        ],
+        "extensions": [
+          ".just"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "justShellcheck.lint",
+        "title": "Lint Current Justfile",
+        "category": "just-shellcheck"
+      },
+      {
+        "command": "justShellcheck.lintWorkspace",
+        "title": "Lint All Justfiles in Workspace",
+        "category": "just-shellcheck"
+      },
+      {
+        "command": "justShellcheck.fixAll",
+        "title": "Apply All Suggested Fixes",
+        "category": "just-shellcheck"
+      },
+      {
+        "command": "justShellcheck.showOutput",
+        "title": "Show Output",
+        "category": "just-shellcheck"
+      }
+    ],
+    "configuration": {
+      "title": "just-shellcheck",
+      "properties": {
+        "justShellcheck.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Lint justfiles."
+        },
+        "justShellcheck.executablePath": {
+          "type": "string",
+          "default": "just-shellcheck",
+          "markdownDescription": "Path of the `just-shellcheck` executable (`cargo install just-shellcheck`).",
+          "scope": "machine-overridable"
+        },
+        "justShellcheck.shellcheckPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path of the `shellcheck` executable. Empty: use `shellcheck` from `PATH`, or the embedded library if `just-shellcheck` was built with it.",
+          "scope": "machine-overridable"
+        },
+        "justShellcheck.run": {
+          "type": "string",
+          "enum": [
+            "onType",
+            "onSave"
+          ],
+          "default": "onType",
+          "description": "Lint while typing or only when the file is saved."
+        },
+        "justShellcheck.debounceMs": {
+          "type": "number",
+          "default": 300,
+          "description": "Delay after the last change before linting while typing."
+        },
+        "justShellcheck.severity": {
+          "type": "string",
+          "enum": [
+            "style",
+            "info",
+            "warning",
+            "error"
+          ],
+          "default": "style",
+          "description": "Minimum severity to report."
+        },
+        "justShellcheck.exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Codes or lint names to ignore, e.g. `SC2086`, `JS004`, `noisy-echo`."
+        },
+        "justShellcheck.enableOptionalChecks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Optional ShellCheck checks to enable (`shellcheck --list-optional`)."
+        },
+        "justShellcheck.lints": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "warn",
+              "deny"
+            ]
+          },
+          "markdownDescription": "Levels for just-shellcheck's own lints, by code, name or group, e.g. `{ \"pedantic\": \"warn\", \"noisy-echo\": \"allow\" }`."
+        },
+        "justShellcheck.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra command-line arguments for just-shellcheck."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "tsc -p ./ && node --test \"out/test/*.test.js\"",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.4.0"
+  }
+}
