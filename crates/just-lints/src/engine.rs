@@ -312,7 +312,7 @@ pub fn run(cx: &Cx, config: &LintConfig) -> Vec<Diagnostic> {
 fn to_diagnostic(cx: &Cx, lint: &Lint, f: Finding, level: Level) -> Diagnostic {
     let unit = f.unit.and_then(|u| cx.units.get(u));
     let suppress = unit.map(|u| Suppress {
-        line: u.command_line.map_or(f.line, |l| l) + 1,
+        line: u.command_line.unwrap_or(f.line) + 1,
         recipe_line: u.recipe_directive_line.map(|l| l + 1),
         indent: u.indent.clone(),
         prefix: u.comment_prefix.clone(),
