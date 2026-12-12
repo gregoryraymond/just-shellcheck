@@ -132,11 +132,9 @@ fn required_variable_fails_both_when_unset() {
         &[args(&["r"]).env("KEY", "k"), args(&["r"]).env("KEY", "a b")],
     );
     let (a, b) = both(&src, &out, &[], &args(&["r"]));
-    assert_eq!(
-        (a.status, b.status),
-        (Some(2), Some(1)),
-        "the shell's status, then just's"
-    );
+    // The shell's status varies (dash and bash: 2, macOS's sh: 127); just's is 1.
+    assert!(matches!(a.status, Some(n) if n != 0), "the shell fails: {a:?}");
+    assert_eq!(b.status, Some(1), "just fails with its own status");
     assert_eq!(a.stdout, "start\n", "the shell got as far as the line");
     assert_eq!(b.stdout, "start\n", "just evaluates the line when it runs it");
     // Set but empty: `:?` refuses, env() accepts.

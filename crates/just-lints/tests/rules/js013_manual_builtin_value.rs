@@ -278,10 +278,12 @@ fn backtick_values_match() {
     if have("sha256sum") {
         backticks.extend([
             "`sha256sum data | cut -d' ' -f1`",
-            "`echo -n 'MiXed-Case 1' | sha256sum | cut -d' ' -f1`",
             "`echo 'MiXed  Case' | sha256sum | cut -d' ' -f1`",
             "`sha256sum data | head -c 64`",
         ]);
+        if echo_takes_n() {
+            backticks.push("`echo -n 'MiXed-Case 1' | sha256sum | cut -d' ' -f1`");
+        }
     }
     backticks.extend([
         "`echo MiXed-Case-1 | tr a-z A-Z`",
@@ -330,9 +332,11 @@ fn recipe_pipelines_match_for_ascii() {
     if have("sha256sum") {
         subs.extend([
             "$(sha256sum data | cut -d' ' -f1)",
-            "$(echo -n \"{{v}}\" | sha256sum | cut -d' ' -f1)",
             "$(printf '%s\\n' \"{{v}}\" | sha256sum | cut -d' ' -f1)",
         ]);
+        if echo_takes_n() {
+            subs.push("$(echo -n \"{{v}}\" | sha256sum | cut -d' ' -f1)");
+        }
     }
     for sub in subs {
         let src = jf(&format!("r v:\n    @echo \"{sub}\"\n"));

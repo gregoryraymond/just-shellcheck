@@ -324,6 +324,15 @@ pub fn have(cmd: &str) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+/// Whether `sh`'s `echo` takes `-n` (macOS's `/bin/sh`, bash in POSIX mode,
+/// prints it instead).
+pub fn echo_takes_n() -> bool {
+    Command::new("sh")
+        .args(["-c", "echo -n x"])
+        .output()
+        .is_ok_and(|o| o.stdout == b"x")
+}
+
 /// Whether the core utilities are GNU's (some edge cases differ on BSD).
 pub fn gnu_coreutils() -> bool {
     Command::new("basename")
