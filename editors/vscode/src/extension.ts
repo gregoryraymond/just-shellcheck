@@ -16,6 +16,7 @@ import {
   selectFixes,
   toUtf16,
 } from "./protocol";
+import { install, status } from "./install";
 
 const SOURCE = "just-shellcheck";
 
@@ -134,7 +135,7 @@ function lint(doc: vscode.TextDocument): Promise<void> {
       running.delete(key);
       if (err.code === "ENOENT") {
         reportFailure(
-          `could not find \`${exe}\`. Install it with \`cargo install just-shellcheck\` or set justShellcheck.executablePath.`,
+          `could not find \`${exe}\`. Run "just-shellcheck: Install just-shellcheck and ShellCheck", or set justShellcheck.executablePath.`,
         );
       } else {
         reportFailure(`could not run ${exe}: ${err.message}`);
@@ -328,12 +329,24 @@ export function activate(context: vscode.ExtensionContext) {
       new Actions(),
       { providedCodeActionKinds: Actions.kinds },
     ),
-    vscode.commands.registerCommand("justShellcheck.lint", () => {
-      const doc = vscode.window.activeTextEditor?.document;
+    // `uri` lets hosts such as just-lint lint a document shown in their own view.
+    vscode.commands.registerCommand("justShellcheck.lint", async (uri?: vscode.Uri) => {
+      const doc = uri
+        ? vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString()) ??
+          (await vscode.workspace.openTextDocument(uri))
+        : vscode.window.activeTextEditor?.document;
       if (doc) {
-        void lint(doc);
+        await lint(doc);
       }
     }),
+    // The just linter-plugin contract (see README): status and install.
+    vscode.commands.registerCommand("justShellcheck.status", () => status()),
+    vscode.commands.registerCommand("justShellcheck.install", () =>
+      install(() => {
+        reportedFailure = false;
+        vscode.workspace.textDocuments.forEach((d) => void lint(d));
+      }),
+    ),
     vscode.commands.registerCommand("justShellcheck.lintWorkspace", lintWorkspace),
     vscode.commands.registerCommand("justShellcheck.fixAll", async () => {
       const doc = vscode.window.activeTextEditor?.document;

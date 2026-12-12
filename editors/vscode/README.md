@@ -4,16 +4,39 @@ ShellCheck and clippy-style lints for the shell code inside justfiles: recipe
 lines, shebang and `[script]` recipes, and backticks. Problems are shown at
 their exact place in the justfile.
 
-## Requirements
+## Installing just-shellcheck
 
-Install the CLI, which this extension runs:
+This extension runs the `just-shellcheck` program. Run **just-shellcheck:
+Install just-shellcheck and ShellCheck** (or use the button in
+[just-lint](https://github.com/gregoryraymond/just-lint)) and choose how it
+gets ShellCheck, which does the shell checks:
 
-```sh
-cargo install just-shellcheck                      # needs `shellcheck` installed
-cargo install just-shellcheck --features embedded  # or: ShellCheck linked in (needs GHC to build)
-```
+| | Standard (recommended) | ShellCheck built in |
+|---|---|---|
+| Command | `cargo install --locked --git https://github.com/gregoryraymond/just-shellcheck just-shellcheck` | the same, with `--features embedded` |
+| Install time | a few minutes | 10-30 minutes the first time |
+| Also needs | the `shellcheck` program, offered next through your package manager (`brew`, `winget`, `scoop`, `choco`, `apt-get`, `dnf`, `pacman`, `zypper`, `apk`) | GHC and cabal at build time (about 2-3 GB, from [ghcup](https://www.haskell.org/ghcup/)); ShellCheck and about 40 Haskell packages are compiled |
+| Afterwards | keep `shellcheck` installed and up to date | nothing else to install |
+| Platforms | everywhere ShellCheck runs | tested on Linux |
 
-If it is not on your `PATH`, set `justShellcheck.executablePath`.
+Every command is shown before it runs, in a terminal you can watch. Both
+need Rust's `cargo` ([rustup.rs](https://rustup.rs)). Without ShellCheck,
+only just-shellcheck's own just lints run. If `just-shellcheck` is not on
+your `PATH`, set `justShellcheck.executablePath`.
+
+Planned: prebuilt releases with ShellCheck built in, installed with
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall), so the
+built-in option no longer needs the Haskell toolchain.
+
+## A just-lint linter plugin
+
+This extension is the shell linter plugin for
+[just-lint](https://github.com/gregoryraymond/just-lint), which shows each
+recipe's findings in its structured justfile view. It declares itself under
+`contributes.justLinters` in `package.json`: it covers recipes run by `sh`,
+`bash`, `dash`, `ksh` and `busybox`, publishes diagnostics with the sources
+`shellcheck` and `just-shellcheck`, and provides the `justShellcheck.status`,
+`justShellcheck.install` and `justShellcheck.lint` commands.
 
 ## Features
 

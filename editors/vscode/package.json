@@ -51,6 +51,11 @@
     ],
     "commands": [
       {
+        "command": "justShellcheck.install",
+        "title": "Install just-shellcheck and ShellCheck",
+        "category": "just-shellcheck"
+      },
+      {
         "command": "justShellcheck.lint",
         "title": "Lint Current Justfile",
         "category": "just-shellcheck"
@@ -69,6 +74,11 @@
         "command": "justShellcheck.showOutput",
         "title": "Show Output",
         "category": "just-shellcheck"
+      },
+      {
+        "command": "justShellcheck.status",
+        "title": "Shell Linting Status",
+        "category": "just-shellcheck"
       }
     ],
     "configuration": {
@@ -82,7 +92,7 @@
         "justShellcheck.executablePath": {
           "type": "string",
           "default": "just-shellcheck",
-          "markdownDescription": "Path of the `just-shellcheck` executable (`cargo install just-shellcheck`).",
+          "markdownDescription": "Path of the `just-shellcheck` executable. Run **just-shellcheck: Install just-shellcheck and ShellCheck** to install it.",
           "scope": "machine-overridable"
         },
         "justShellcheck.shellcheckPath": {
@@ -154,7 +164,38 @@
           "description": "Extra command-line arguments for just-shellcheck."
         }
       }
-    }
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "justShellcheck.status",
+          "when": "false"
+        }
+      ]
+    },
+    "justLinters": [
+      {
+        "id": "shellcheck",
+        "name": "ShellCheck",
+        "description": "ShellCheck and just-specific lints for shell recipes",
+        "languages": [
+          "sh",
+          "bash",
+          "dash",
+          "ksh",
+          "busybox"
+        ],
+        "diagnosticSources": [
+          "shellcheck",
+          "just-shellcheck"
+        ],
+        "commands": {
+          "status": "justShellcheck.status",
+          "install": "justShellcheck.install",
+          "lint": "justShellcheck.lint"
+        }
+      }
+    ]
   },
   "scripts": {
     "compile": "tsc -p ./",
