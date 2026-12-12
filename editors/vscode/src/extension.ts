@@ -318,11 +318,11 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.workspace.textDocuments.forEach((d) => void lint(d));
       }
     }),
-    vscode.languages.registerCodeActionsProvider({ language: "just" }, new Actions(), {
-      providedCodeActionKinds: Actions.kinds,
-    }),
+    // One registration: a justfile matching both the language and a pattern
+    // must not get every action twice.
     vscode.languages.registerCodeActionsProvider(
       [
+        { language: "just" },
         { scheme: "file", pattern: "**/{justfile,Justfile,JUSTFILE,.justfile}" },
         { scheme: "file", pattern: "**/*.just" },
       ],

@@ -39,6 +39,39 @@ jobs:
           JUST_LINTS_REQUIRE_JUST: "1"
       - name: Lint this repository's justfile with itself
         run: cargo run --quiet -- --deny all --format github justfile
+      # What users run: `cargo install --locked --git ... just-shellcheck`
+      # (a release build, refusing an out-of-date Cargo.lock).
+      - name: cargo install --locked
+        run: cargo install --locked --path . --root "$RUNNER_TEMP/install"
+      - name: The installed binary works
+        run: |
+          "$RUNNER_TEMP/install/bin/just-shellcheck" --version
+          "$RUNNER_TEMP/install/bin/just-shellcheck" --print-backend
+          "$RUNNER_TEMP/install/bin/just-shellcheck" --deny all justfile
+
+  windows:
+    name: Windows (build and install)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - run: cargo clippy --workspace --exclude shellcheck-shim --all-targets -- -D warnings
+      - name: cargo install --locked
+        run: cargo install --locked --path . --root "$env:RUNNER_TEMP\install"
+      - name: Install ShellCheck
+        run: choco install shellcheck --no-progress -y
+      - name: The installed binary works
+        run: |
+          & "$env:RUNNER_TEMP\install\bin\just-shellcheck.exe" --version
+          & "$env:RUNNER_TEMP\install\bin\just-shellcheck.exe" --print-backend
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP\install\bin\just-shellcheck.exe" --deny all justfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   vscode:
     name: VS Code extension
