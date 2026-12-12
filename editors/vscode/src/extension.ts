@@ -244,8 +244,9 @@ class Actions implements vscode.CodeActionProvider {
         a.edit = new vscode.WorkspaceEdit();
         fixEdit(doc, d.fix, a.edit);
         a.diagnostics = [diag];
-        // Never auto-apply (e.g. on save) a fix that can change behaviour.
-        a.isPreferred = isSafeFix(d);
+        // Never auto-apply (e.g. on save) a fix that can change behaviour, or
+        // a suggestion such as adding a recipe.
+        a.isPreferred = isSafeFix(d) && d.group !== "suggestion";
         actions.push(a);
       }
       if (d.suppress) {

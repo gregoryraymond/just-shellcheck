@@ -193,15 +193,23 @@ fn has_shell_shebang(p: &Path) -> bool {
 /// Everything loaded for one justfile tree.
 struct Loaded {
     files: Vec<(Justfile, Settings)>,
+    /// Per file: its group (a root or module with its imports), and whether
+    /// it is one of the inputs itself (not an import or a module).
+    roles: Vec<(usize, bool)>,
 }
 
 fn load(inputs: &[Input], follow: bool) -> Result<Loaded> {
     let mut seen = HashSet::new();
     let mut files = Vec::new();
+    let mut roles = Vec::new();
     // Each root (and each module) starts a group sharing settings with its imports.
-    let mut roots: Vec<(PathBuf, Option<String>)> = inputs.iter().map(|i| (i.path.clone(), i.source.clone())).collect();
+    let mut roots: Vec<(PathBuf, Option<String>, bool)> = inputs
+        .iter()
+        .map(|i| (i.path.clone(), i.source.clone(), true))
+        .collect();
     roots.reverse();
-    while let Some((root, source)) = roots.pop() {
+    let mut groups = 0;
+    while let Some((root, source, is_input)) = roots.pop() {
         let key = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
         if source.is_none() && !seen.insert(key) {
             continue;
@@ -229,7 +237,7 @@ fn load(inputs: &[Input], follow: bool) -> Result<Loaded> {
             }
             for m in group[i].modules.clone() {
                 match module_path(&dir, &m) {
-                    Some(p) if p.is_file() => roots.push((p, None)),
+                    Some(p) if p.is_file() => roots.push((p, None, false)),
                     _ if !m.optional => {
                         eprintln!("warning: {}: module `{}` not found", group[i].path.display(), m.name)
                     }
@@ -242,9 +250,11 @@ fn load(inputs: &[Input], follow: bool) -> Result<Loaded> {
         for jf in &group {
             settings.merge(&jf.settings);
         }
+        roles.extend((0..group.len()).map(|k| (groups, is_input && k == 0)));
+        groups += 1;
         files.extend(group.into_iter().map(|jf| (jf, settings.clone())));
     }
-    Ok(Loaded { files })
+    Ok(Loaded { files, roles })
 }
 
 pub fn check(inputs: &[Input], cfg: &Config) -> Result<Report> {
@@ -306,10 +316,25 @@ pub fn check(inputs: &[Input], cfg: &Config) -> Result<Report> {
         diags.extend(cfg.shellcheck.check_files(&scripts)?);
     }
 
-    for ((jf, settings), (start, end)) in loaded.files.iter().zip(&per_file) {
+    // JS024 (missing lint recipe) is about a whole justfile tree: only the
+    // input files themselves, and only when no file in their tree runs
+    // just-shellcheck.
+    let linted_groups: HashSet<usize> = loaded
+        .files
+        .iter()
+        .zip(&loaded.roles)
+        .filter(|((jf, _), _)| lints::runs_just_shellcheck(jf))
+        .map(|(_, (g, _))| *g)
+        .collect();
+    for (((jf, settings), (start, end)), (group, is_input)) in loaded.files.iter().zip(&per_file).zip(&loaded.roles) {
         let units: Vec<Unit> = report.units[*start..*end].iter().map(|(_, u)| u.clone()).collect();
         let cx = lints::Cx::new(&jf.path, jf, settings, &units);
-        diags.extend(lints::run(&cx, &cfg.lints));
+        let keep_js024 = *is_input && !linted_groups.contains(group);
+        diags.extend(
+            lints::run(&cx, &cfg.lints)
+                .into_iter()
+                .filter(|d| keep_js024 || d.code != "JS024"),
+        );
     }
 
     // JS006 explains SC2154 for recipe parameters better; keep one of them.

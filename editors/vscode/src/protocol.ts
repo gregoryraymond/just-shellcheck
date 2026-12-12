@@ -33,6 +33,8 @@ export interface JsDiagnostic {
   code: string;
   /** Lint name, for just-shellcheck's own lints. */
   name?: string;
+  /** Lint group, for just-shellcheck's own lints ("suggestion", ...). */
+  group?: string;
   message: string;
   help?: string;
   recipe?: string;
@@ -66,7 +68,9 @@ function overlaps(a: Replacement[], b: Replacement[]): boolean {
  * own first, skipping any that overlap (or touch) one already taken.
  */
 export function selectFixes(diags: JsDiagnostic[]): Replacement[][] {
-  const candidates = diags.filter(isSafeFix).sort((a, b) => Number(!a.name) - Number(!b.name));
+  // Suggestions (like adding a lint recipe) are only applied when picked.
+  const candidates = diags
+    .filter((d) => isSafeFix(d) && d.group !== "suggestion").sort((a, b) => Number(!a.name) - Number(!b.name));
   const taken: Replacement[][] = [];
   for (const d of candidates) {
     if (!taken.some((t) => overlaps(t, d.fix!))) {

@@ -85,6 +85,10 @@ pub struct Diagnostic {
     /// Lint name for just-shellcheck's own checks (`line-state-lost`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Lint group for just-shellcheck's own checks (`suggestion`).
+    /// Suggestions are left out of bulk fixes and the exit status.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     pub message: String,
     /// Clippy-style suggestion text.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -98,6 +102,14 @@ pub struct Diagnostic {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suppress: Option<Suppress>,
     pub url: String,
+}
+
+impl Diagnostic {
+    /// A suggestion (JS024): advice, applied only when picked one at a time,
+    /// and not a reason to fail.
+    pub fn is_suggestion(&self) -> bool {
+        self.group.as_deref() == Some("suggestion")
+    }
 }
 
 pub fn url_for(code: &str) -> String {

@@ -10,9 +10,10 @@
 //! | complexity  | warn    | info        |
 //! | style       | warn    | style       |
 //! | pedantic    | allow   | info        |
+//! | suggestion  | warn    | info        |
 //!
 //! Levels can be changed on the command line (`--allow`, `--warn`, `--deny`,
-//! with a lint name, code, group, or `all` for every group but pedantic) or in
+//! with a lint name, code, group, or `all` for every group but pedantic and suggestion) or in
 //! the justfile with a comment:
 //!
 //! ```just
@@ -40,6 +41,9 @@ pub enum Group {
     Complexity,
     Style,
     Pedantic,
+    /// Advice about the justfile as a whole. Not part of `all`, so
+    /// `--deny all` does not make a suggestion an error.
+    Suggestion,
 }
 
 impl Group {
@@ -50,22 +54,24 @@ impl Group {
             Group::Complexity => "complexity",
             Group::Style => "style",
             Group::Pedantic => "pedantic",
+            Group::Suggestion => "suggestion",
         }
     }
     fn default_level(self) -> LintLevel {
         match self {
             Group::Correctness => LintLevel::Deny,
-            Group::Suspicious | Group::Complexity | Group::Style => LintLevel::Warn,
+            Group::Suspicious | Group::Complexity | Group::Style | Group::Suggestion => LintLevel::Warn,
             Group::Pedantic => LintLevel::Allow,
         }
     }
-    fn all() -> [Group; 5] {
+    fn all() -> [Group; 6] {
         [
             Group::Correctness,
             Group::Suspicious,
             Group::Complexity,
             Group::Style,
             Group::Pedantic,
+            Group::Suggestion,
         ]
     }
 }
@@ -106,8 +112,9 @@ impl Lint {
         key.eq_ignore_ascii_case(self.code)
             || key == self.name
             || key == self.group.name()
-            // Like clippy: `all` is every group except pedantic.
-            || (key == "all" && self.group != Group::Pedantic)
+            // Like clippy: `all` is every group except pedantic (and
+            // suggestion, which is advice, not a problem).
+            || (key == "all" && !matches!(self.group, Group::Pedantic | Group::Suggestion))
             || key == format!("just::{}", self.name)
     }
 }
@@ -292,7 +299,7 @@ pub fn run(cx: &Cx, config: &LintConfig) -> Vec<Diagnostic> {
                 LintLevel::Deny => Level::Error,
                 LintLevel::Warn => match lint.group {
                     Group::Correctness | Group::Suspicious => Level::Warning,
-                    Group::Complexity | Group::Pedantic => Level::Info,
+                    Group::Complexity | Group::Pedantic | Group::Suggestion => Level::Info,
                     Group::Style => Level::Style,
                 },
             };
@@ -319,6 +326,7 @@ fn to_diagnostic(cx: &Cx, lint: &Lint, f: Finding, level: Level) -> Diagnostic {
         level,
         code: lint.code.to_string(),
         name: Some(lint.name.to_string()),
+        group: Some(lint.group.name().to_string()),
         message: f.message,
         help: f.help,
         recipe: f.recipe,
@@ -372,7 +380,7 @@ pub fn markdown() -> String {
          These checks are done by just-shellcheck itself, on top of shellcheck.\n\
          They catch mistakes that come from how `just` runs recipes.\n\n\
          Change a lint's level with `--allow`, `--warn` or `--deny` with a code, a name, a group, or\n\
-         `all` (every group except pedantic),\n\
+         `all` (every group except pedantic and suggestion),\n\
          or with a comment in the justfile:\n\n\
          ```just\n# just-shellcheck: allow(unquoted-interpolation) deny(noisy-echo)\n```\n\n\
          A comment that is not attached to a recipe applies to the whole file, one directly above a\n\

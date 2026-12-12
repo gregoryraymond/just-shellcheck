@@ -266,3 +266,60 @@ fn missing_shellcheck_is_a_clear_error() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("is shellcheck installed"));
 }
+
+/// JS024 findings when linting `root/justfile` (shellcheck off).
+fn js024(files: &[(&str, &str)]) -> (Vec<String>, Option<i32>) {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in files {
+        let p = dir.path().join(name);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    let out = exe()
+        .args(["--no-shellcheck", "-f", "json"])
+        .arg(dir.path().join("justfile"))
+        .output()
+        .unwrap();
+    let found = json(&out)
+        .iter()
+        .filter(|d| d["code"] == "JS024")
+        .map(|d| {
+            d["file"]
+                .as_str()
+                .unwrap()
+                .rsplit_once(dir.path().to_str().unwrap())
+                .unwrap()
+                .1
+                .to_string()
+        })
+        .collect();
+    (found, out.status.code())
+}
+
+#[test]
+fn missing_lint_recipe_is_reported_once_for_the_root() {
+    let (found, status) = js024(&[
+        ("justfile", "import 'common.just'\nmod tools\n\nbuild:\n    true\n"),
+        ("common.just", "test:\n    true\n"),
+        ("tools/justfile", "fmt:\n    true\n"),
+    ]);
+    assert_eq!(found, ["/justfile"]);
+    // A suggestion alone does not fail the run.
+    assert_eq!(status, Some(0));
+}
+
+#[test]
+fn a_lint_recipe_in_an_imported_file_counts() {
+    let (found, _) = js024(&[
+        ("justfile", "import 'common.just'\n\nbuild:\n    true\n"),
+        ("common.just", "lint:\n    just-shellcheck\n"),
+    ]);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn other_findings_still_fail_the_run() {
+    let (found, status) = js024(&[("justfile", "build:\n    cd sub\n    make\n")]);
+    assert_eq!(found, ["/justfile"]);
+    assert_eq!(status, Some(1));
+}

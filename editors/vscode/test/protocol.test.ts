@@ -101,6 +101,12 @@ test("fix all takes safe, non-overlapping fixes, own lints first", () => {
   assert.deepEqual(taken, [own.fix, apart.fix]);
 });
 
+test("fix all leaves suggestions to be picked one at a time", () => {
+  const suggestion = diag("JS024", [at(9, 1, 1, "\nlint-justfile:\n")], { name: "missing-lint-recipe", group: "suggestion" });
+  const fix = diag("JS001", [at(2, 1, 3)], { name: "line-state-lost", group: "correctness" });
+  assert.deepEqual(selectFixes([suggestion, fix]), [fix.fix]);
+});
+
 test("fix titles flag fixes that may change behaviour", () => {
   assert.equal(fixTitle(diag("JS001", [at(1, 1, 2)], { help: "join the lines" })), "Fix: join the lines");
   assert.equal(

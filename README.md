@@ -132,6 +132,15 @@ value functions). Each has a `help:` and, where possible, a fix:
 | JS021 | `manual-dotenv`              | complexity  | warn    | help only        |
 | JS022 | `manual-ansi-color`          | complexity  | warn    | help only        |
 | JS023 | `interpolation-in-backtick`  | correctness | deny    | review           |
+| JS024 | `missing-lint-recipe`        | suggestion  | warn    | yes, when picked |
+
+just has no plugin system, so JS024 is the reminder: it points out a
+justfile with no recipe that runs just-shellcheck, and its quick fix adds one
+(`lint-justfile`), which then shows up in `just --list` for everyone.
+Suggestions are shown as info, never fail the run (they do not count toward
+the exit status), are not raised by `--deny all`, and are applied only when
+picked one at a time, not by `--fix` or "fix all". Turn it off with
+`# just-shellcheck: allow(missing-lint-recipe)`.
 
 "yes" fixes are machine-applicable: `--fix` applies them. "review" fixes are
 maybe-incorrect: they change what the recipe does for some inputs (each
@@ -143,7 +152,7 @@ diagnostic has `"applicability": "machine-applicable"` or
 Full descriptions: [docs/checks.md](docs/checks.md), or
 `just-shellcheck --explain JS001`. Set levels with `-A/--allow`, `-W/--warn`
 and `-D/--deny` (a code, name, group, or `all` for every group except
-pedantic; later flags win), or in the justfile:
+pedantic and suggestion; later flags win), or in the justfile:
 
 ```just
 # just-shellcheck: allow(noisy-echo) warn(pedantic)

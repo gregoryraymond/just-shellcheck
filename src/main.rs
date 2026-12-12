@@ -307,7 +307,12 @@ fn run() -> Result<ExitCode> {
                 if stdin_paths.contains(&path) {
                     continue;
                 }
-                let diags: Vec<_> = report.diagnostics.iter().filter(|d| &d.file == path).collect();
+                // Suggestions add things nobody asked for; the editor offers them one at a time.
+                let diags: Vec<_> = report
+                    .diagnostics
+                    .iter()
+                    .filter(|d| &d.file == path && !d.is_suggestion())
+                    .collect();
                 let (new, n) = just_shellcheck::fix::apply(src, &diags, cli.unsafe_fixes);
                 if n > 0 && new != *src {
                     std::fs::write(path, &new)?;
@@ -332,11 +337,9 @@ fn run() -> Result<ExitCode> {
     };
     let text = output::render(cli.format, &report.diagnostics, &report.sources, color);
     std::io::stdout().write_all(text.as_bytes())?;
-    Ok(if report.diagnostics.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    })
+    // Suggestions (JS024) are advice: they do not fail the run.
+    let failing = report.diagnostics.iter().any(|d| !d.is_suggestion());
+    Ok(if !failing { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }
 
 fn main() -> ExitCode {

@@ -6,9 +6,11 @@ mod complexity;
 mod correctness;
 mod pedantic;
 mod style;
+mod suggestion;
 mod util;
 
 use crate::engine::Lint;
+pub(crate) use suggestion::runs_just_shellcheck;
 
 /// Every lint, in code order.
 pub static LINTS: &[Lint] = &[
@@ -35,4 +37,5 @@ pub static LINTS: &[Lint] = &[
     complexity::MANUAL_DOTENV,
     complexity::MANUAL_ANSI_COLOR,
     correctness::INTERPOLATION_IN_BACKTICK,
+    suggestion::MISSING_LINT_RECIPE,
 ];

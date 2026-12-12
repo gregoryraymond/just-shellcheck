@@ -28,3 +28,4 @@ mod js020_manual_flag;
 mod js021_manual_dotenv;
 mod js022_manual_ansi_color;
 mod js023_interpolation_in_backtick;
+mod js024_missing_lint_recipe;

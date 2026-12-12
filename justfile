@@ -2,6 +2,9 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# `just lint` runs just-shellcheck through cargo, so the recipe JS024 looks for is there.
+# just-shellcheck: allow(missing-lint-recipe)
+
 vscode := "editors/vscode"
 
 # Build the CLI (process backend)

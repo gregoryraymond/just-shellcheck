@@ -91,6 +91,7 @@ mod tests {
             level: Level::Warning,
             code: "SC2086".into(),
             name: None,
+            group: None,
             message: String::new(),
             help: None,
             recipe: None,
