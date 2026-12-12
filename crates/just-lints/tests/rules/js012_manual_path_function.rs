@@ -247,6 +247,7 @@ fn an_unquoted_operand_with_spaces_was_two_arguments() {
 }
 
 #[test]
+#[cfg(unix)] // Symlinks need privileges on Windows.
 fn pwd_keeps_a_symlinked_path_and_just_does_not() {
     require_just!();
     let src = jf("r:\n    @echo \"$(pwd)\"\n");
