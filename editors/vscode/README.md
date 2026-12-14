@@ -22,8 +22,9 @@ Every command is shown before it runs, in a terminal you can watch. Both
 need Rust's `cargo` ([rustup.rs](https://rustup.rs)). cargo-binstall only
 downloads from this repository's GitHub releases (never from third-party
 binary hosts); if no prebuilt binary fits your system, you are offered the
-cargo build instead. The prebuilt Linux builds with ShellCheck built in need
-glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and newer). Without
+cargo build instead. The prebuilt builds with ShellCheck built in need
+glibc 2.34 or later on Linux (Ubuntu 22.04, Debian 12, Fedora 35, RHEL 9 and
+newer), or macOS 15 or later. Without
 ShellCheck, only just-shellcheck's own just lints run. If `just-shellcheck`
 is not on your `PATH`, set `justShellcheck.executablePath`.
 

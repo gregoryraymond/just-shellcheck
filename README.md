@@ -207,7 +207,7 @@ just-shellcheck --print-backend      # embedded (linked ShellCheck library) / Sh
 ```
 
 Releases also carry this build, prebuilt, for Linux (x64 and arm64, glibc
-2.35 or later) and macOS (Apple silicon), as
+2.34 or later) and macOS (Apple silicon, macOS 15 or later), as
 `just-shellcheck-embedded-<target>.tar.gz`. With cargo-binstall:
 
 ```sh
