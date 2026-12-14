@@ -19,8 +19,9 @@ by `exit`: `command -v jq >/dev/null || exit 1`, `which jq || { ...; exit 1; }`,
 
 **Why is this bad?** `require('jq')` finds the program on `PATH` and stops
 with "could not find executable `jq`" when it is missing, without a shell.
-Written where the program is run, `{{require('jq')}} .name data.json`, the
-check and the use cannot drift apart.
+Written where the program is run, `{{quote(require('jq'))}} .name data.json`,
+the check and the use cannot drift apart. `quote()` keeps a path with spaces
+(`C:\Program Files\...` on Windows) in one word.
 
 **Example:**
 
@@ -34,7 +35,7 @@ Use instead:
 
 ```just
 names:
-    {{require('jq')}} -r .name package.json
+    {{quote(require('jq'))}} -r .name package.json
 ```
 
 There is no automatic fix. As a top-level variable (`jq := require('jq')`)
@@ -227,7 +228,7 @@ fn manual_require(cx: &Cx, out: &mut Vec<Finding>) {
                 continue;
             };
             f.help = Some(format!(
-                "run it as `{{{{require({})}}}}`, which stops with an error when `{tool}` is not on PATH",
+                "run it as `{{{{quote(require({}))}}}}`, which stops with an error when `{tool}` is not on PATH",
                 just_string(&tool)
             ));
             out.push(f);

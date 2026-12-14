@@ -27,7 +27,7 @@ fn flags_installed_checks_that_exit() {
         assert_eq!(d.message, "this checks that `jq` is installed, then exits");
         assert_eq!(
             d.help.as_deref(),
-            Some("run it as `{{require('jq')}}`, which stops with an error when `jq` is not on PATH")
+            Some("run it as `{{quote(require('jq'))}}`, which stops with an error when `jq` is not on PATH")
         );
         assert!(d.fix.is_empty());
     }
@@ -70,7 +70,7 @@ fn require_behaves_like_the_check() {
         let shell = jf(&format!(
             "r:\n    @command -v {tool} >/dev/null || {{ echo 'missing'; exit 1; }}\n    @{tool} -c 'echo ran'\n"
         ));
-        let suggested = jf(&format!("r:\n    @{{{{require('{tool}')}}}} -c 'echo ran'\n"));
+        let suggested = jf(&format!("r:\n    @{{{{quote(require('{tool}'))}}}} -c 'echo ran'\n"));
         let (a, b) = both(&shell, &suggested, &[], &args(&["r"]));
         assert_eq!(a.ok(), b.ok(), "{tool}: {a:?} {b:?}");
         if a.ok() {

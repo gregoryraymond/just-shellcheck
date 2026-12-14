@@ -265,6 +265,22 @@ Code map:
 | `crates/shellcheck-shim/`     | FFI to the ShellCheck Haskell library (all `unsafe` is here) |
 | `editors/vscode/`             | The VS Code extension                                        |
 
+## Releasing
+
+1. Bump `version` in `Cargo.toml`, `crates/*/Cargo.toml` and
+   `editors/vscode/package.json` (the release checks they agree), run
+   `cargo check` to update `Cargo.lock`, and add an entry to
+   `editors/vscode/CHANGELOG.md`.
+2. Push a `v<version>` tag. The [Release workflow](.github/workflows/release.yml)
+   builds the binaries and the extension, makes a GitHub release with them,
+   and publishes the extension to the Visual Studio Marketplace (with a
+   `VSCE_PAT` repository secret) and Open VSX (with `OVSX_PAT`). A
+   marketplace whose secret is missing is skipped with a warning.
+3. Then release just-lint, which depends on this extension.
+
+A change to the Release workflow builds everything without releasing, on
+the push or pull request, so it is tested before a tag needs it.
+
 ## License
 
 just-shellcheck is licensed under either of [MIT](LICENSE-MIT) or

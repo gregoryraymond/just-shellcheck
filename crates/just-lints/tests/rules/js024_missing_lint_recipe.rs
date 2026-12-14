@@ -139,5 +139,6 @@ fn the_added_recipe_keeps_the_default_and_lists() {
         &[("sub/keep", "")],
         &args(&["--dry-run", "lint-justfile"]).from("sub"),
     );
-    assert_eq!(dry.stderr, "just-shellcheck '$ROOT/justfile'\n");
+    // justfile() is spelled with `\\` on Windows.
+    assert_eq!(dry.stderr.replace('\\', "/"), "just-shellcheck '$ROOT/justfile'\n");
 }

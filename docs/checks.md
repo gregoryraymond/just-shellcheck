@@ -598,8 +598,9 @@ by `exit`: `command -v jq >/dev/null || exit 1`, `which jq || { ...; exit 1; }`,
 
 **Why is this bad?** `require('jq')` finds the program on `PATH` and stops
 with "could not find executable `jq`" when it is missing, without a shell.
-Written where the program is run, `{{require('jq')}} .name data.json`, the
-check and the use cannot drift apart.
+Written where the program is run, `{{quote(require('jq'))}} .name data.json`,
+the check and the use cannot drift apart. `quote()` keeps a path with spaces
+(`C:\Program Files\...` on Windows) in one word.
 
 **Example:**
 
@@ -613,7 +614,7 @@ Use instead:
 
 ```just
 names:
-    {{require('jq')}} -r .name package.json
+    {{quote(require('jq'))}} -r .name package.json
 ```
 
 There is no automatic fix. As a top-level variable (`jq := require('jq')`)

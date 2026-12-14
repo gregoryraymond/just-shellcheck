@@ -326,7 +326,11 @@ fn backtick_paths_match() {
         "`dirname src/main.rs`",
         "`dirname main.rs`",
         "`basename src/`",
+        // On Windows realpath and canonicalize() spell paths differently: see
+        // realpath_and_canonicalize_differ_on_windows.
+        #[cfg(unix)]
         "`realpath target`",
+        #[cfg(unix)]
         "`realpath src/../target`",
     ] {
         let src = jf(&format!("v := {bt}\n\nr:\n    @echo '{{{{v}}}}'\n"));

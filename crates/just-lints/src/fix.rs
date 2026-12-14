@@ -68,9 +68,15 @@ pub fn apply(src: &str, diags: &[&Diagnostic], unsafe_fixes: bool) -> (String, u
     // Apply from the end so earlier offsets stay valid; keep the order of
     // insertions at the same point stable.
     edits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    // Keep the file's line endings: fixes are written with `\n`.
+    let crlf = src.contains("\r\n");
     let mut out = src.to_string();
     for (s, e, text) in edits {
-        out.replace_range(s..e, &text);
+        if crlf {
+            out.replace_range(s..e, &text.replace("\r\n", "\n").replace('\n', "\r\n"));
+        } else {
+            out.replace_range(s..e, &text);
+        }
     }
     (out, applied)
 }
@@ -119,6 +125,15 @@ mod tests {
         let (out, n) = apply(src, &[&d], false);
         assert_eq!(n, 1);
         assert_eq!(out, "a:\n    echo \"$x\" ä\n");
+    }
+
+    #[test]
+    fn keeps_crlf_line_endings() {
+        let src = "a:\r\n    echo hi\r\n";
+        let d = diag(vec![rep(1, 1, 1, 1, "[positional-arguments]\n")]);
+        let (out, n) = apply(src, &[&d], false);
+        assert_eq!(n, 1);
+        assert_eq!(out, "[positional-arguments]\r\na:\r\n    echo hi\r\n");
     }
 
     #[test]

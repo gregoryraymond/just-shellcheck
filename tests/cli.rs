@@ -29,12 +29,28 @@ fn have_shellcheck() -> bool {
     ok
 }
 
+/// Paths with `/`, so the tests read the same on Windows.
+fn slashes(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_string()
+    }
+}
+
+/// The diagnostics printed by `-f json`, with `/` in their file names.
 fn json(out: &Output) -> Vec<Value> {
-    serde_json::from_slice::<Value>(&out.stdout)
+    let mut diags = serde_json::from_slice::<Value>(&out.stdout)
         .unwrap_or_else(|e| panic!("bad JSON ({e}): {}", String::from_utf8_lossy(&out.stdout)))
         .as_array()
         .unwrap()
-        .clone()
+        .clone();
+    for d in &mut diags {
+        if let Some(file) = d["file"].as_str() {
+            d["file"] = Value::String(slashes(file));
+        }
+    }
+    diags
 }
 
 /// (line, code) pairs for one file.
@@ -249,9 +265,10 @@ fn explain_and_list() {
 fn lint_docs_are_up_to_date() {
     let out = exe().arg("--lint-docs").output().unwrap();
     let docs = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/checks.md")).unwrap();
+    // A Windows checkout may have turned its line endings into CRLF.
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        docs,
+        docs.replace("\r\n", "\n"),
         "docs/checks.md is stale: run `cargo run -- --lint-docs > docs/checks.md`"
     );
 }
@@ -287,7 +304,7 @@ fn js024(files: &[(&str, &str)]) -> (Vec<String>, Option<i32>) {
             d["file"]
                 .as_str()
                 .unwrap()
-                .rsplit_once(dir.path().to_str().unwrap())
+                .rsplit_once(&slashes(dir.path().to_str().unwrap()))
                 .unwrap()
                 .1
                 .to_string()
