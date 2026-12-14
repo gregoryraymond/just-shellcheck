@@ -116,7 +116,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Built on Ubuntu 22.04 so the binaries need only glibc 2.35 or later.
+          # Built on Ubuntu 22.04 so the binaries need only glibc 2.34 or later.
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
           # Homebrew's GHC and GMP are built for the runner's macOS, which is
