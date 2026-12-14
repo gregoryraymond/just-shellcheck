@@ -314,12 +314,14 @@ fn a_backtick_strips_one_newline_and_read_none() {
     require_just!();
     // Why `cat` becomes `trim_end_match(read(F), "\n")`, and why it is only
     // maybe-incorrect: a backtick also strips "\r\n", the expression does not.
-    let src = jf("v := `cat VERSION`\n\nr:\n    @printf '[%s]' '{{v}}'\n");
+    // The value's carriage return is shown as <CR>: a shell may drop a raw one
+    // (Git Bash does) before it reaches the output.
+    let src = jf("v := `cat VERSION`\n\nr:\n    @printf '[%s]' '{{replace(v, \"\\r\", \"<CR>\")}}'\n");
     let out = fixed(&src, CODE, MaybeIncorrect);
     same(&src, &out, &[("VERSION", "1.0\n\n")], &[args(&["r"])]);
     let (a, b) = both(&src, &out, &[("VERSION", "1.0\r\n")], &args(&["r"]));
     assert_eq!(a.stdout, "[1.0]");
-    assert_eq!(b.stdout, "[1.0\r]");
+    assert_eq!(b.stdout, "[1.0<CR>]");
 }
 
 #[test]

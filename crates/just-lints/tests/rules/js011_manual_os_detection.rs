@@ -64,17 +64,19 @@ fn just_reports_the_same_platform_as_uname() {
     assert!(o.ok(), "{o:?}");
     let lines: Vec<Vec<&str>> = o.stdout.lines().map(|l| l.split(' ').collect()).collect();
     let (kernel, os, family) = (lines[0][0], lines[0][1], lines[0][2]);
-    let expected_os = match kernel {
-        "Linux" => "linux",
-        "Darwin" => "macos",
-        "FreeBSD" => "freebsd",
-        "OpenBSD" => "openbsd",
-        "NetBSD" => "netbsd",
-        "DragonFly" => "dragonfly",
+    let (expected_os, expected_family) = match kernel {
+        "Linux" => ("linux", "unix"),
+        "Darwin" => ("macos", "unix"),
+        "FreeBSD" => ("freebsd", "unix"),
+        "OpenBSD" => ("openbsd", "unix"),
+        "NetBSD" => ("netbsd", "unix"),
+        "DragonFly" => ("dragonfly", "unix"),
+        // Git Bash, MSYS2 and Cygwin on Windows: MINGW64_NT-10.0-26100 and so on.
+        k if ["MINGW", "MSYS", "CYGWIN"].iter().any(|p| k.starts_with(p)) => ("windows", "windows"),
         other => panic!("unexpected kernel {other}"),
     };
     assert_eq!(os, expected_os);
-    assert_eq!(family, "unix");
+    assert_eq!(family, expected_family);
     let (machine, arch) = (lines[1][0], lines[1][1]);
     let expected_arch = match machine {
         "arm64" => "aarch64",

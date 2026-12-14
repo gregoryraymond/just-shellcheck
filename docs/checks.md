@@ -438,7 +438,10 @@ even with `[working-directory]` or `[no-cd]`.
   of `/`, `.`, `..` or an empty value, `parent_directory` of `/` or an empty
   value, and `canonicalize` of a path that does not exist;
 - an unquoted operand with spaces was several arguments to the command;
-- `$(pwd)` resolves symbolic links differently.
+- `$(pwd)` resolves symbolic links differently;
+- on Windows, just's functions write paths the Windows way (`C:\dir`) where
+  Git Bash writes `/c/dir`, and `canonicalize` gives a `\\?\C:\dir` path,
+  whose leading `\\` the shell turns into `\` inside double quotes.
 
 ## JS013
 

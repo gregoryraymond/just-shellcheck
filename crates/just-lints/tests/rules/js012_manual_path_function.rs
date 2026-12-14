@@ -150,7 +150,10 @@ fn dirname_matches_parent_directory() {
     same(&src, &out, &[], &path_cases(&[".", ".."]));
 }
 
+// On Windows `canonicalize` gives a `\\?\C:\...` path, and the shell's double
+// quotes turn its `\\` into `\`: not the same path (see JS012's explanation).
 #[test]
+#[cfg(unix)]
 fn realpath_matches_canonicalize_for_existing_paths() {
     require_just!();
     for cmd in ["realpath", "readlink -f"] {
@@ -162,6 +165,19 @@ fn realpath_matches_canonicalize_for_existing_paths() {
         cases.push(args(&["r", "a/b"]).from("sub"));
         same(&src, &out, &files, &cases);
     }
+}
+
+#[test]
+#[cfg(windows)]
+fn realpath_and_canonicalize_differ_on_windows() {
+    require_just!();
+    let src = jf("r f:\n    @printf '<%s>\\n' \"$(realpath \"{{f}}\")\"\n");
+    let out = fixed(&src, CODE, MaybeIncorrect);
+    let (a, b) = both(&src, &out, &[("a/b/c.txt", "")], &args(&["r", "a/b/c.txt"]));
+    assert_eq!(a.stdout, "<$ROOT/a/b/c.txt>\n");
+    // `\\?\` with one backslash lost to the shell, and backslashes.
+    assert!(b.stdout.starts_with("<\\?\\"), "{b:?}");
+    assert_ne!(a.stdout, b.stdout);
 }
 
 #[test]

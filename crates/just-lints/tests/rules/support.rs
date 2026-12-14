@@ -236,19 +236,57 @@ pub fn run_in(root: &Path, case: &Case) -> Outcome {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // What Windows programs need: `PATHEXT` for finding `sh.exe` from `sh`
+    // (as just's `which` and `require` do), `SystemRoot` for the system.
+    if cfg!(windows) {
+        for k in ["PATHEXT", "SystemRoot", "windir"] {
+            if let Some(v) = std::env::var_os(k) {
+                cmd.env(k, v);
+            }
+        }
+    }
     for (k, v) in &case.env {
         cmd.env(k, v);
     }
     let mut child = cmd.spawn().expect("run just");
     child.stdin.take().unwrap().write_all(case.stdin.as_bytes()).unwrap();
     let out = child.wait_with_output().unwrap();
-    let root = root.to_string_lossy();
-    let text = |b: &[u8]| String::from_utf8_lossy(b).replace(root.as_ref(), "$ROOT");
+    let spellings = root_spellings(root);
+    let text = |b: &[u8]| {
+        let mut t = String::from_utf8_lossy(b).into_owned();
+        for r in &spellings {
+            t = t.replace(r.as_str(), "$ROOT");
+        }
+        t
+    };
     Outcome {
         stdout: text(&out.stdout),
         stderr: text(&out.stderr),
         status: out.status.code(),
     }
+}
+
+/// The ways `root` can be written in output, longest first. On Windows one
+/// directory is written `\\?\C:\dir` (by `canonicalize`), `C:\dir` (by just),
+/// `C:/dir`, and `/c/dir` (by Git Bash's `pwd`): all read `$ROOT`.
+fn root_spellings(root: &Path) -> Vec<String> {
+    let full = root.to_string_lossy().into_owned();
+    if !cfg!(windows) {
+        return vec![full];
+    }
+    let plain = full.strip_prefix(r"\\?\").unwrap_or(&full).to_string();
+    let mut out = vec![full.clone(), plain.clone(), plain.replace('\\', "/")];
+    let mut chars = plain.chars();
+    if let (Some(drive), Some(':')) = (chars.next(), chars.next()) {
+        out.push(format!(
+            "/{}{}",
+            drive.to_ascii_lowercase(),
+            chars.as_str().replace('\\', "/")
+        ));
+    }
+    out.sort_by(|a, b| b.len().cmp(&a.len()).then(a.cmp(b)));
+    out.dedup();
+    out
 }
 
 /// Run both justfiles for every case; stdout and exit status must match.

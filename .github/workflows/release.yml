@@ -94,7 +94,7 @@ jobs:
             strip "$dir/just-shellcheck" || true
             tar -czf "dist/$name.tar.gz" -C "$dir" just-shellcheck -C "$GITHUB_WORKSPACE" LICENSE-MIT LICENSE-APACHE README.md
           fi
-          (cd dist && for f in *; do shasum -a 256 "$f" > "$f.sha256"; done)
+          (cd dist && for f in *; do if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi > "$f.sha256"; done)
           ls -l dist
       - name: The binary runs
         if: matrix.runs
@@ -143,6 +143,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends ghc libgmp-dev libffi-dev \
             libghc-aeson-dev libghc-diff-dev libghc-fgl-dev libghc-regex-tdfa-dev libghc-quickcheck2-dev
           {
+            # Ubuntu's GHC, which sees the packages above (the x64 image also
+            # has a ghcup GHC first on PATH, which does not).
+            echo "GHC=/usr/bin/ghc"
             echo "SHELLCHECK_SHIM_SOURCE=$RUNNER_TEMP/ShellCheck"
             # GMP and libffi linked in, so the binary needs only the C library.
             echo "SHELLCHECK_SHIM_LINK_LIBS=static=gmp,static=ffi,pthread,dl,rt,m"
@@ -198,7 +201,7 @@ jobs:
           EOF
           mkdir dist
           tar -czf "dist/$name.tar.gz" -C "$dir" just-shellcheck LICENSE-GPL-3.0 NOTICE -C "$GITHUB_WORKSPACE" LICENSE-MIT LICENSE-APACHE README.md
-          (cd dist && for f in *; do shasum -a 256 "$f" > "$f.sha256"; done)
+          (cd dist && for f in *; do if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi > "$f.sha256"; done)
           tar -tzvf "dist/$name.tar.gz"
           ls -l dist
       - uses: actions/upload-artifact@v4

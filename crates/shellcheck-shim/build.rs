@@ -24,6 +24,8 @@ use std::process::Command;
 
 const DEFAULT_VERSION: &str = "0.10.0";
 const LIB: &str = "shellcheck_shim";
+/// Packages `haskell/ShellcheckShim.hs` imports besides ShellCheck and base.
+const SHIM_PACKAGES: [&str; 3] = ["aeson", "bytestring", "deepseq"];
 
 fn var(name: &str) -> Option<String> {
     println!("cargo:rerun-if-env-changed={name}");
@@ -99,9 +101,12 @@ fn build(out: &Path, shim: &Path) {
     } else {
         let envfile = out.join("ghc-env");
         let mut cabal = Command::new(var("CABAL").unwrap_or_else(|| "cabal".into()));
+        // The shim imports these as well as ShellCheck; one install solves
+        // them together, so they are the versions ShellCheck was built with.
         cabal
             .args(["install", "--lib"])
             .arg(format!("ShellCheck-{version}"))
+            .args(SHIM_PACKAGES)
             .arg(format!("--package-env={}", envfile.display()))
             .arg("--force-reinstalls");
         if let Some(g) = var("GHC") {
@@ -110,6 +115,9 @@ fn build(out: &Path, shim: &Path) {
         run(&mut cabal);
         ghc.arg(format!("-package-env={}", envfile.display()))
             .args(["-package", "ShellCheck"]);
+        for p in SHIM_PACKAGES {
+            ghc.args(["-package", p]);
+        }
     }
     ghc.arg(shim);
     run(&mut ghc);

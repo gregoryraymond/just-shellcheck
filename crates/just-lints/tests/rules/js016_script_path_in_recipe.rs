@@ -140,5 +140,9 @@ fn linewise_dollar_zero_really_is_the_shell() {
     require_just!();
     // Why linewise recipes are not flagged.
     let o = run(&jf("r:\n    @echo \"$0 $(dirname \"$0\")\"\n"), &[], &args(&["r"]));
-    assert_eq!(o.stdout, "sh .\n");
+    // `sh .` here; Git Bash on Windows gives its own path, `/usr/bin/bash /usr/bin`.
+    let (zero, dir) = o.stdout.trim_end().split_once(' ').expect("two words");
+    let shell = zero.rsplit('/').next().unwrap();
+    assert!(["sh", "bash", "dash"].contains(&shell), "$0 is the shell: {o:?}");
+    assert!(!dir.contains("$ROOT"), "not the justfile's directory: {o:?}");
 }
