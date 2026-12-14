@@ -159,7 +159,9 @@ fn main() {
             .filter(|s| !s.is_empty())
             .collect(),
         None => match os.as_str() {
-            "macos" => ["gmp", "ffi", "iconv", "m", "c++"].map(String::from).to_vec(),
+            "macos" => ["gmp", "ffi", "iconv", "m", "c++", "framework=Security"]
+                .map(String::from)
+                .to_vec(),
             "windows" => ["gmp", "ffi", "ws2_32", "winmm", "dbghelp", "ucrt"]
                 .map(String::from)
                 .to_vec(),

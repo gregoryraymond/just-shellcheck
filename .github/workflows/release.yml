@@ -159,9 +159,9 @@ jobs:
           brew install ghc cabal-install gmp
           cabal update
           {
-            # GMP linked in; libffi, libiconv and libc++ (for the text
-            # package) come with macOS.
-            echo "SHELLCHECK_SHIM_LINK_LIBS=static=gmp,ffi,iconv,m,c++"
+            # GMP linked in; libffi, libiconv, libc++ (for the text package)
+            # and the Security framework (for random numbers) come with macOS.
+            echo "SHELLCHECK_SHIM_LINK_LIBS=static=gmp,ffi,iconv,m,c++,framework=Security"
             echo "RUSTFLAGS=-L native=$(brew --prefix gmp)/lib"
             echo "MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0"
           } >> "$GITHUB_ENV"
