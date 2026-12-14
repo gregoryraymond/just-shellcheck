@@ -50,7 +50,7 @@ jobs:
           "$RUNNER_TEMP/install/bin/just-shellcheck" --deny all justfile
 
   windows:
-    name: Windows (build and install)
+    name: Windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,11 +60,15 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: just
-      - run: cargo clippy --workspace --exclude shellcheck-shim --all-targets -- -D warnings
-      - name: cargo install --locked
-        run: cargo install --locked --path . --root "$env:RUNNER_TEMP\install"
       - name: Install ShellCheck
         run: choco install shellcheck --no-progress -y
+      - run: cargo clippy --workspace --exclude shellcheck-shim --all-targets -- -D warnings
+      # just runs recipes with Git for Windows' sh, as it does for users.
+      - run: cargo test --workspace --exclude shellcheck-shim
+        env:
+          JUST_LINTS_REQUIRE_JUST: "1"
+      - name: cargo install --locked
+        run: cargo install --locked --path . --root "$env:RUNNER_TEMP\install"
       - name: The installed binary works
         run: |
           & "$env:RUNNER_TEMP\install\bin\just-shellcheck.exe" --version
