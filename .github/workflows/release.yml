@@ -119,7 +119,9 @@ jobs:
           # Built on Ubuntu 22.04 so the binaries need only glibc 2.35 or later.
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
-          - { os: macos-latest, target: aarch64-apple-darwin }
+          # Homebrew's GHC and GMP are built for the runner's macOS, which is
+          # then the oldest the binary runs on: an older runner for a lower floor.
+          - { os: macos-15, target: aarch64-apple-darwin }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -157,9 +159,11 @@ jobs:
           brew install ghc cabal-install gmp
           cabal update
           {
-            # GMP linked in; libffi and libiconv come with macOS.
-            echo "SHELLCHECK_SHIM_LINK_LIBS=static=gmp,ffi,iconv,m"
+            # GMP linked in; libffi, libiconv and libc++ (for the text
+            # package) come with macOS.
+            echo "SHELLCHECK_SHIM_LINK_LIBS=static=gmp,ffi,iconv,m,c++"
             echo "RUSTFLAGS=-L native=$(brew --prefix gmp)/lib"
+            echo "MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0"
           } >> "$GITHUB_ENV"
       - run: cargo build --release --locked --features embedded --target ${{ matrix.target }}
       - name: The binary runs, with ShellCheck built in and no extra libraries
@@ -176,6 +180,7 @@ jobs:
           else
             otool -L "$bin"
             if otool -L "$bin" | grep -E 'gmp|homebrew'; then echo "::error::linked to Homebrew libraries"; exit 1; fi
+            echo "Needs macOS $(otool -l "$bin" | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')"
           fi
       # ShellCheck is GPL-3.0, so a binary that links it is distributed under
       # the GPL-3.0: its licence and where the source is go in the archive.
