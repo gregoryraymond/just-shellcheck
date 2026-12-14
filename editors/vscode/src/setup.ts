@@ -1,10 +1,30 @@
 // Getting just-shellcheck and ShellCheck installed: the pure parts (no VS
 // Code APIs), so they can be tested with plain Node.
 
+const REPO = "https://github.com/gregoryraymond/just-shellcheck";
+
 /** `cargo install` arguments for just-shellcheck, optionally with ShellCheck built in. */
 export function installArgs(embedded: boolean): string[] {
-  const args = ["install", "--locked", "--git", "https://github.com/gregoryraymond/just-shellcheck", "just-shellcheck"];
+  const args = ["install", "--locked", "--git", REPO, "just-shellcheck"];
   return embedded ? [...args, "--features", "embedded"] : args;
+}
+
+/**
+ * `cargo binstall` arguments: download the prebuilt binary from the GitHub
+ * release (see [package.metadata.binstall] in Cargo.toml), from nowhere else
+ * (no third-party binaries, no compiling: the caller falls back to
+ * `cargo install` itself, which keeps the embedded feature).
+ */
+export function binstallArgs(embedded: boolean): string[] {
+  const args = ["binstall", "--no-confirm", "--disable-strategies", "quick-install,compile", "--git", REPO, "just-shellcheck"];
+  return embedded
+    ? [...args, "--pkg-url", "{ repo }/releases/download/v{ version }/{ name }-embedded-{ target }{ archive-suffix }"]
+    : args;
+}
+
+/** Whether releases carry a build with ShellCheck built in for this system. */
+export function prebuiltEmbedded(platform: string, arch: string): boolean {
+  return (platform === "linux" && (arch === "x64" || arch === "arm64")) || (platform === "darwin" && arch === "arm64");
 }
 
 /** What `just-shellcheck --print-backend` reported. */
@@ -65,23 +85,40 @@ export interface InstallChoice {
   detail: string;
 }
 
-export function installChoices(found: { shellcheck: boolean; ghc: boolean; cabal: boolean }): InstallChoice[] {
+export function installChoices(found: {
+  shellcheck: boolean;
+  ghc: boolean;
+  cabal: boolean;
+  /** cargo-binstall is installed. */
+  binstall?: boolean;
+  /** A prebuilt build with ShellCheck built in exists for this system. */
+  prebuiltEmbedded?: boolean;
+}): InstallChoice[] {
   const missing = [found.ghc ? "" : "GHC", found.cabal ? "" : "cabal"].filter(Boolean).join(" and ");
+  const shellcheck = found.shellcheck
+    ? "already installed."
+    : "not installed yet; you will be offered your package manager's command next.";
+  const build =
+    "the build needs GHC and cabal (about 2-3 GB, from ghcup) and compiles ShellCheck and about 40 Haskell packages: " +
+    "10-30 minutes the first time. " +
+    (missing ? `Not found: ${missing}.` : "GHC and cabal: found.");
   return [
     {
       embedded: false,
       label: "Standard: use the shellcheck program",
-      detail:
-        "A few minutes with cargo. Runs the `shellcheck` program for its checks: " +
-        (found.shellcheck ? "already installed." : "not installed yet; you will be offered your package manager's command next."),
+      detail: found.binstall
+        ? `Downloads the prebuilt binary from the GitHub release with cargo-binstall: seconds. Runs the \`shellcheck\` program for its checks: ${shellcheck}`
+        : `A few minutes with cargo (with cargo-binstall installed, a download of seconds instead). Runs the \`shellcheck\` program for its checks: ${shellcheck}`,
     },
     {
       embedded: true,
       label: "ShellCheck built in (embedded feature)",
       detail:
-        "Nothing else to install afterwards, but the build needs GHC and cabal (about 2-3 GB, from ghcup) and compiles " +
-        "ShellCheck and about 40 Haskell packages: 10-30 minutes the first time. Tested on Linux. " +
-        (missing ? `Not found: ${missing}.` : "GHC and cabal: found."),
+        found.binstall && found.prebuiltEmbedded
+          ? "Downloads the prebuilt binary with ShellCheck built in from the GitHub release with cargo-binstall (about 20 MB): nothing else to install, now or later."
+          : "Nothing else to install afterwards, but " +
+            build +
+            (found.prebuiltEmbedded ? " (With cargo-binstall installed, a prebuilt download instead.)" : ""),
     },
   ];
 }

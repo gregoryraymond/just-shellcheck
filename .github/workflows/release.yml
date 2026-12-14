@@ -1,0 +1,270 @@
+name: Release
+
+# Push a tag like v0.1.0, matching the version in Cargo.toml and
+# editors/vscode/package.json, to release that version:
+#
+# * prebuilt binaries on a GitHub release, the standard build for Linux,
+#   macOS and Windows and the build with ShellCheck built in for Linux and
+#   macOS (arm64). `cargo binstall` downloads them (see
+#   [package.metadata.binstall] in Cargo.toml), and so does the extension's
+#   install button when cargo-binstall is installed;
+# * the VS Code extension, on the Visual Studio Marketplace (needs the
+#   VSCE_PAT secret) and Open VSX (needs OVSX_PAT). Each is skipped, with a
+#   warning, when its secret is not set.
+#
+# A change to this workflow, pushed or in a pull request, builds everything
+# without releasing anything, so the release is tested before a tag needs it.
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: [.github/workflows/release.yml]
+  pull_request:
+    paths: [.github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # ShellCheck's source release, compiled into the built-in builds on Linux.
+  SHELLCHECK_HS_VERSION: "0.10.0"
+  SHELLCHECK_HS_SHA256: 4d08db432d75a34486a55f6fff9d3e3340ce56125c7804b7f8fd14421b936d21
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: The tag, Cargo.toml and the extension agree
+        run: |
+          cargo_v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
+          ext_v=$(node -p 'require("./editors/vscode/package.json").version')
+          echo "Cargo.toml: $cargo_v; editors/vscode/package.json: $ext_v"
+          if [ "$cargo_v" != "$ext_v" ]; then
+            echo "::error::Cargo.toml ($cargo_v) and editors/vscode/package.json ($ext_v) have different versions"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$cargo_v" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match the version $cargo_v"
+            exit 1
+          fi
+          echo "version=$cargo_v" >> "$GITHUB_OUTPUT"
+
+  binaries:
+    name: ${{ matrix.target }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Static (musl) builds run on any Linux.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, runs: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, runs: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, runs: true }
+          - { os: macos-latest, target: x86_64-apple-darwin, runs: false }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, runs: true }
+          - { os: windows-latest, target: aarch64-pc-windows-msvc, runs: false }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          name="just-shellcheck-${{ matrix.target }}"
+          dir="target/${{ matrix.target }}/release"
+          mkdir dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp LICENSE-MIT LICENSE-APACHE README.md "$dir/"
+            (cd "$dir" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$name.zip" just-shellcheck.exe LICENSE-MIT LICENSE-APACHE README.md)
+          else
+            strip "$dir/just-shellcheck" || true
+            tar -czf "dist/$name.tar.gz" -C "$dir" just-shellcheck -C "$GITHUB_WORKSPACE" LICENSE-MIT LICENSE-APACHE README.md
+          fi
+          (cd dist && for f in *; do shasum -a 256 "$f" > "$f.sha256"; done)
+          ls -l dist
+      - name: The binary runs
+        if: matrix.runs
+        shell: bash
+        run: |
+          bin="target/${{ matrix.target }}/release/just-shellcheck"
+          "$bin" --version | tee version.txt
+          grep -q " ${{ needs.version.outputs.version }}$" version.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: dist/*
+
+  embedded:
+    name: ${{ matrix.target }}, ShellCheck built in
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built on Ubuntu 22.04 so the binaries need only glibc 2.35 or later.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # Its source release: compiled in on Linux, and its licence goes in
+      # every archive (on macOS cabal fetches the same version).
+      - name: ShellCheck's source
+        shell: bash
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/sc.tar.gz" \
+            "https://hackage.haskell.org/package/ShellCheck-$SHELLCHECK_HS_VERSION/ShellCheck-$SHELLCHECK_HS_VERSION.tar.gz"
+          echo "$SHELLCHECK_HS_SHA256  $RUNNER_TEMP/sc.tar.gz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/ShellCheck"
+          tar -xzf "$RUNNER_TEMP/sc.tar.gz" -C "$RUNNER_TEMP/ShellCheck" --strip-components=1
+          echo "SHELLCHECK_SHIM_VERSION=$SHELLCHECK_HS_VERSION" >> "$GITHUB_ENV"
+      - name: GHC and ShellCheck's Haskell dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ghc libgmp-dev libffi-dev \
+            libghc-aeson-dev libghc-diff-dev libghc-fgl-dev libghc-regex-tdfa-dev libghc-quickcheck2-dev
+          {
+            echo "SHELLCHECK_SHIM_SOURCE=$RUNNER_TEMP/ShellCheck"
+            # GMP and libffi linked in, so the binary needs only the C library.
+            echo "SHELLCHECK_SHIM_LINK_LIBS=static=gmp,static=ffi,pthread,dl,rt,m"
+            echo "RUSTFLAGS=-L native=/usr/lib/$(gcc -print-multiarch)"
+          } >> "$GITHUB_ENV"
+      - name: GHC and cabal (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install ghc cabal-install gmp
+          cabal update
+          {
+            # GMP linked in; libffi and libiconv come with macOS.
+            echo "SHELLCHECK_SHIM_LINK_LIBS=static=gmp,ffi,iconv,m"
+            echo "RUSTFLAGS=-L native=$(brew --prefix gmp)/lib"
+          } >> "$GITHUB_ENV"
+      - run: cargo build --release --locked --features embedded --target ${{ matrix.target }}
+      - name: The binary runs, with ShellCheck built in and no extra libraries
+        shell: bash
+        run: |
+          bin="target/${{ matrix.target }}/release/just-shellcheck"
+          "$bin" --print-backend | tee backend.txt
+          grep -q '^embedded' backend.txt
+          "$bin" --deny all justfile
+          if [ "$RUNNER_OS" = Linux ]; then
+            ldd "$bin"
+            if ldd "$bin" | grep -E 'gmp|ffi'; then echo "::error::linked to GMP or libffi dynamically"; exit 1; fi
+            echo "Needs glibc $(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n1)"
+          else
+            otool -L "$bin"
+            if otool -L "$bin" | grep -E 'gmp|homebrew'; then echo "::error::linked to Homebrew libraries"; exit 1; fi
+          fi
+      # ShellCheck is GPL-3.0, so a binary that links it is distributed under
+      # the GPL-3.0: its licence and where the source is go in the archive.
+      - name: Package
+        run: |
+          name="just-shellcheck-embedded-${{ matrix.target }}"
+          dir="target/${{ matrix.target }}/release"
+          strip "$dir/just-shellcheck"
+          cp "$RUNNER_TEMP/ShellCheck/LICENSE" "$dir/LICENSE-GPL-3.0"
+          cat > "$dir/NOTICE" <<EOF
+          This just-shellcheck binary has ShellCheck $SHELLCHECK_HS_VERSION built in.
+          ShellCheck is licensed under the GNU General Public License version 3
+          (LICENSE-GPL-3.0), so this binary as a whole is distributed under the
+          GPL-3.0. just-shellcheck's own code is also available under MIT or
+          Apache-2.0 (LICENSE-MIT, LICENSE-APACHE).
+
+          Source:
+            just-shellcheck: ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.sha }}
+            ShellCheck:      https://hackage.haskell.org/package/ShellCheck-$SHELLCHECK_HS_VERSION
+          It also links the GHC runtime and Haskell libraries (BSD-style licences)
+          and GMP (LGPL-3.0), built from their published sources; on Linux, the
+          Ubuntu 22.04 packages (ghc, libghc-*-dev, libgmp-dev, libffi-dev).
+          EOF
+          mkdir dist
+          tar -czf "dist/$name.tar.gz" -C "$dir" just-shellcheck LICENSE-GPL-3.0 NOTICE -C "$GITHUB_WORKSPACE" LICENSE-MIT LICENSE-APACHE README.md
+          (cd dist && for f in *; do shasum -a 256 "$f" > "$f.sha256"; done)
+          tar -tzvf "dist/$name.tar.gz"
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-${{ matrix.target }}
+          path: dist/*
+
+  vsix:
+    name: VS Code extension package
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - working-directory: editors/vscode
+        run: |
+          npm ci --no-audit --no-fund
+          npm run compile
+          mkdir -p ../../dist
+          npx vsce package --no-dependencies -o "../../dist/just-shellcheck-${{ needs.version.outputs.version }}.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: dist/*
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [version, binaries, embedded, vsix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: GitHub release with the binaries and the extension
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "just-shellcheck $VERSION" --generate-notes
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Visual Studio Marketplace
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::warning::VSCE_PAT is not set: the extension was not published to the Visual Studio Marketplace"
+            exit 0
+          fi
+          npx --yes @vscode/vsce publish --packagePath "dist/just-shellcheck-$VERSION.vsix"
+      - name: Open VSX
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::warning::OVSX_PAT is not set: the extension was not published to Open VSX"
+            exit 0
+          fi
+          npx --yes ovsx publish "dist/just-shellcheck-$VERSION.vsix" --pat "$OVSX_PAT"

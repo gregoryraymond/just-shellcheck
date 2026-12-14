@@ -13,20 +13,19 @@ gets ShellCheck, which does the shell checks:
 
 | | Standard (recommended) | ShellCheck built in |
 |---|---|---|
-| Command | `cargo install --locked --git https://github.com/gregoryraymond/just-shellcheck just-shellcheck` | the same, with `--features embedded` |
-| Install time | a few minutes | 10-30 minutes the first time |
-| Also needs | the `shellcheck` program, offered next through your package manager (`brew`, `winget`, `scoop`, `choco`, `apt-get`, `dnf`, `pacman`, `zypper`, `apk`) | GHC and cabal at build time (about 2-3 GB, from [ghcup](https://www.haskell.org/ghcup/)); ShellCheck and about 40 Haskell packages are compiled |
+| With [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) | downloads the prebuilt binary from the GitHub release: seconds | the same, for Linux (x64, arm64) and macOS (Apple silicon); elsewhere it is built as below |
+| Otherwise | `cargo install --locked --git https://github.com/gregoryraymond/just-shellcheck just-shellcheck`: a few minutes | the same, with `--features embedded`: 10-30 minutes the first time, and GHC and cabal at build time (about 2-3 GB, from [ghcup](https://www.haskell.org/ghcup/)) |
+| Also needs | the `shellcheck` program, offered next through your package manager (`brew`, `winget`, `scoop`, `choco`, `apt-get`, `dnf`, `pacman`, `zypper`, `apk`) | nothing |
 | Afterwards | keep `shellcheck` installed and up to date | nothing else to install |
-| Platforms | everywhere ShellCheck runs | tested on Linux |
 
 Every command is shown before it runs, in a terminal you can watch. Both
-need Rust's `cargo` ([rustup.rs](https://rustup.rs)). Without ShellCheck,
-only just-shellcheck's own just lints run. If `just-shellcheck` is not on
-your `PATH`, set `justShellcheck.executablePath`.
-
-Planned: prebuilt releases with ShellCheck built in, installed with
-[cargo-binstall](https://github.com/cargo-bins/cargo-binstall), so the
-built-in option no longer needs the Haskell toolchain.
+need Rust's `cargo` ([rustup.rs](https://rustup.rs)). cargo-binstall only
+downloads from this repository's GitHub releases (never from third-party
+binary hosts); if no prebuilt binary fits your system, you are offered the
+cargo build instead. The prebuilt Linux builds with ShellCheck built in need
+glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and newer). Without
+ShellCheck, only just-shellcheck's own just lints run. If `just-shellcheck`
+is not on your `PATH`, set `justShellcheck.executablePath`.
 
 ## A just-lint linter plugin
 

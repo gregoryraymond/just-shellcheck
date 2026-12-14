@@ -24,6 +24,21 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tempfile = "3.27.0"
 
+# `cargo binstall --git https://github.com/gregoryraymond/just-shellcheck just-shellcheck`
+# downloads the prebuilt binary from the GitHub release instead of compiling
+# (.github/workflows/release.yml builds them). With ShellCheck built in, on
+# Linux and macOS (arm64), add:
+#   --pkg-url '{ repo }/releases/download/v{ version }/{ name }-embedded-{ target }{ archive-suffix }'
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }{ archive-suffix }"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-fmt = "zip"
 
 [workspace]
 members = [".", "crates/just-lints", "crates/shellcheck-shim"]

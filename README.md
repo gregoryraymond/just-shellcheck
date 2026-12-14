@@ -56,8 +56,19 @@ How just's own syntax is handled:
 
 ## Install
 
+Download the prebuilt binary for your system from the
+[latest release](https://github.com/gregoryraymond/just-shellcheck/releases/latest)
+(Linux, macOS and Windows, x64 and arm64), or let
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall) do it:
+
 ```sh
-cargo install just-shellcheck
+cargo binstall --git https://github.com/gregoryraymond/just-shellcheck just-shellcheck
+```
+
+or build it with cargo:
+
+```sh
+cargo install --locked --git https://github.com/gregoryraymond/just-shellcheck just-shellcheck
 ```
 
 It runs the `shellcheck` executable, which must be installed
@@ -191,8 +202,17 @@ By default just-shellcheck runs the `shellcheck` program. Built with the
 instead, so it needs no `shellcheck` at all:
 
 ```sh
-cargo install just-shellcheck --features embedded
+cargo install --locked --git https://github.com/gregoryraymond/just-shellcheck just-shellcheck --features embedded
 just-shellcheck --print-backend      # embedded (linked ShellCheck library) / ShellCheck 0.10.0
+```
+
+Releases also carry this build, prebuilt, for Linux (x64 and arm64, glibc
+2.35 or later) and macOS (Apple silicon), as
+`just-shellcheck-embedded-<target>.tar.gz`. With cargo-binstall:
+
+```sh
+cargo binstall --git https://github.com/gregoryraymond/just-shellcheck just-shellcheck \
+  --pkg-url '{ repo }/releases/download/v{ version }/{ name }-embedded-{ target }{ archive-suffix }'
 ```
 
 * Nothing is bundled, unpacked or spawned at run time: ShellCheck runs
@@ -206,14 +226,17 @@ just-shellcheck --print-backend      # embedded (linked ShellCheck library) / Sh
   (`SHELLCHECK_SHIM_SOURCE`, no network), or uses a prebuilt
   `libshellcheck_shim.a` (`SHELLCHECK_SHIM_LIB`). See
   [`build.rs`](crates/shellcheck-shim/build.rs) for every knob.
-* The binary is bigger (about 40 MB stripped against 2 MB) and needs `libgmp`
-  and `libffi` at run time.
+* The binary is bigger (about 40 MB stripped against 2 MB). Built yourself, it
+  needs `libgmp` and `libffi` at run time; the prebuilt ones have them linked
+  in (`SHELLCHECK_SHIM_LINK_LIBS=static=gmp,static=ffi,...`).
 * Output is identical to the `process` backend: the shim uses ShellCheck's own
   `json1` encoding.
 
 > **License note:** ShellCheck is GPL-3.0. A binary built with `embedded`
-> links it, so that binary must be distributed under the GPL-3.0. The default
-> build only runs `shellcheck` as a separate program.
+> links it, so that binary must be distributed under the GPL-3.0. The
+> prebuilt embedded archives are, and carry the GPL-3.0 text and a NOTICE
+> saying where the source is. The default build only runs `shellcheck` as a
+> separate program.
 
 ## Development
 

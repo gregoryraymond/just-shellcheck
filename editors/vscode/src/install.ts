@@ -7,10 +7,12 @@ import * as vscode from "vscode";
 import {
   LinterStatus,
   PackageCommand,
+  binstallArgs,
   installArgs,
   installChoices,
   linterStatus,
   parseBackend,
+  prebuiltEmbedded,
   shellcheckCommands,
 } from "./setup";
 
@@ -96,8 +98,14 @@ async function installJustShellcheck(): Promise<void> {
     }
     return;
   }
-  const [shellcheck, ghc, cabal] = await Promise.all([available("shellcheck"), available("ghc"), available("cabal")]);
-  const choices = installChoices({ shellcheck, ghc, cabal });
+  const [shellcheck, ghc, cabal, binstall] = await Promise.all([
+    available("shellcheck"),
+    available("ghc"),
+    available("cabal"),
+    available("cargo-binstall"),
+  ]);
+  const prebuilt = prebuiltEmbedded(process.platform, process.arch);
+  const choices = installChoices({ shellcheck, ghc, cabal, binstall, prebuiltEmbedded: prebuilt });
   const learn = { label: "$(book) What is the difference?", detail: "Open the explanation.", embedded: undefined as boolean | undefined };
   const pick = await vscode.window.showQuickPick(
     [
@@ -119,6 +127,27 @@ async function installJustShellcheck(): Promise<void> {
     return;
   }
   let embedded = pick.embedded;
+  const title = embedded ? "Install just-shellcheck (ShellCheck built in)" : "Install just-shellcheck";
+
+  // A prebuilt binary from the GitHub release, when cargo-binstall is there
+  // and the release has one for this system; otherwise, or if that fails,
+  // build it with cargo.
+  if (binstall && (!embedded || prebuilt)) {
+    const code = await runInTerminal(`${title}: download`, new vscode.ProcessExecution("cargo", binstallArgs(embedded)));
+    if (code === 0) {
+      await checkInstalled();
+      return;
+    }
+    const build = "Build It";
+    const answer = await vscode.window.showWarningMessage(
+      "No prebuilt just-shellcheck could be downloaded for this system (the terminal shows why). Build it from source with cargo instead?",
+      build,
+    );
+    if (answer !== build) {
+      return;
+    }
+  }
+
   if (embedded && !(ghc && cabal)) {
     const ghcup = "Open ghcup";
     const standard = "Use Standard Instead";
@@ -142,7 +171,14 @@ async function installJustShellcheck(): Promise<void> {
   );
   if (code !== 0) {
     void vscode.window.showErrorMessage("Installing just-shellcheck failed; the terminal shows why.");
-  } else if (!(await available(exe()))) {
+  } else {
+    await checkInstalled();
+  }
+}
+
+/** After an install: warn if just-shellcheck still cannot be found. */
+async function checkInstalled(): Promise<void> {
+  if (!(await available(exe()))) {
     void vscode.window.showWarningMessage(
       "just-shellcheck was installed, but VS Code cannot find it. Make sure cargo's bin directory (~/.cargo/bin) is on PATH, or set `justShellcheck.executablePath`, then restart VS Code.",
     );
