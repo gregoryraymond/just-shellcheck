@@ -68,8 +68,9 @@ jobs:
           # Static (musl) builds run on any Linux.
           - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, runs: true }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, runs: true }
-          - { os: macos-latest, target: aarch64-apple-darwin, runs: true }
-          - { os: macos-latest, target: x86_64-apple-darwin, runs: false }
+          # A fixed macOS: macos-latest jobs can wait a long time for a runner.
+          - { os: macos-15, target: aarch64-apple-darwin, runs: true }
+          - { os: macos-15, target: x86_64-apple-darwin, runs: false }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, runs: true }
           - { os: windows-latest, target: aarch64-pc-windows-msvc, runs: false }
     steps:
@@ -258,7 +259,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l dist
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "just-shellcheck $VERSION" --generate-notes
+          # A release made by hand for the tag gets the files too.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "just-shellcheck $VERSION"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "just-shellcheck $VERSION" --generate-notes
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
