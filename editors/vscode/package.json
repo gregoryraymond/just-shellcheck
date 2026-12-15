@@ -3,7 +3,7 @@
   "displayName": "just-shellcheck",
   "description": "ShellCheck and clippy-style lints for the shell code in justfiles",
   "version": "0.1.0",
-  "publisher": "gregoryraymond",
+  "publisher": "gregraymond",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
